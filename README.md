@@ -25,6 +25,12 @@ python3 -m http.server 8080      # or: npx serve
 The host can add up to 20 bots from the lobby (Bots row), or with `?bots=4` on the host's URL, e.g. `http://localhost:8080/?bots=4`. Bots run inside the host's page. They play with reasons and talk in a "Table talk" feed; the lobby's "Dumb bots" switch makes them random and silent instead.
 `localhost` and GitHub Pages (HTTPS) both work for WebRTC; plain `http://<lan-ip>` does not.
 
+## Moderator app
+
+`moderator/` is a second, separate page for playing in person with a human moderator and no phones for the players. The moderator holds one phone. It says what to read out and who to wake, takes down every pick and vote, works out who dies and who wins, and keeps the log. It needs no room and no connection to other phones.
+
+Open `http://localhost:8080/moderator/`, or `/moderator/` under the live URL.
+
 ## Tests
 
 ```sh
@@ -38,6 +44,7 @@ Engine, views (secrecy), the new roles, random headless games (`SIM_SEEDS=500 no
 - `js/game/` pure engine, views, roles, setup (no DOM, no network)
 - `js/net/` protocol, host, client, loopback
 - `js/ui/` screens, narrator
+- `moderator/` the moderator app: its own page, styles, text and screens, on top of `js/game/`
 - `js/dev/` bots and the fake PeerJS used by tests
 - `js/config.js` connection timeouts, PeerJS broker host/port/path, STUN server. Swap the broker for a self-hosted PeerServer here.
 - `DECISIONS.md` rule ambiguities and how they were resolved

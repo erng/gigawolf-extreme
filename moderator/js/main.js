@@ -1,0 +1,378 @@
+// The moderator app's screens. State lives in one kit (game.js), saved after every tap, so a locked phone or
+// a reload loses nothing. Secrets are on screen most of the time: Hide covers them, and a reload starts covered.
+import { h as el, ROLE_LABEL, ROLE_BLURB } from '../../js/ui/dom.js';
+import { roleSprite } from '../../js/ui/pixel.js';
+import { getLang, setLang, tr } from '../../js/i18n.js';
+import { storage } from '../../js/util/storage.js';
+import { keepAwake } from '../../js/util/wakelock.js';
+import { APP_VERSION } from '../../js/config.js';
+import { COUNT_KEYS, COUNT_ROLES } from '../../js/game/setup.js';
+import { ROLES } from '../../js/game/roles.js';
+import * as G from './game.js';
+import { m, line } from './strings.js';
+
+const h = (tag, attrs, ...kids) => el(tag, attrs, kids.flat(Infinity)); // screens nest lists of parts
+const KEY = 'gigawolf.moderator';
+const { PHASE } = G;
+let kit = storage.get(KEY);
+if (kit?.v !== 1) kit = G.newKit();
+// Only for this screen, never saved.
+const ui = { tab: 'now', covered: kit.screen === 'play', holding: false, peeked: false, sheet: null, target: null, quitAsk: false, copied: false, mind: false };
+
+const app = document.getElementById('app');
+const over = document.getElementById('over');
+const toast = document.getElementById('toast');
+let toastTimer;
+
+// ---------- change and redraw ----------
+function set(next, { top = false } = {}) {
+  const { error, ...clean } = next;
+  if (error) say(tr(error)); else kit = clean;
+  ui.quitAsk = false; ui.copied = false;
+  storage.set(KEY, kit);
+  draw();
+  if (top && !error) scrollTo(0, 0);
+}
+const move = (next) => { ui.target = null; ui.mind = false; set(next, { top: true }); };
+function say(text) {
+  toast.textContent = text; toast.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 4000);
+}
+
+function draw() {
+  const focused = document.activeElement?.id;
+  const screens = { setup: setupScreen, deal: dealScreen, roll: rollScreen, play: playScreen };
+  app.className = kit.screen === 'play' || kit.screen === 'roll' ? '' : 'plain';
+  app.replaceChildren(screens[kit.screen]());
+  over.replaceChildren(...[ui.sheet && kit.screen === 'play' && sheet(ui.sheet), ui.covered && kit.screen === 'play' && cover()].filter(Boolean));
+  app.inert = !!over.firstChild;
+  document.documentElement.classList.toggle('sheet-open', !!over.firstChild);
+  document.title = m('title');
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  if (kit.screen !== 'setup') keepAwake();
+  playMusic();
+}
+
+// ---------- small parts ----------
+const btn = (label, onClick, cls = '', attrs = {}) => h('button', { type: 'button', class: `btn ${cls}`, onClick, ...attrs }, label);
+const aloud = (texts, { closing = false, said = 0 } = {}) => h('section', { class: `aloud${closing ? ' closing' : ''}`, 'aria-label': m('aloud') },
+  h('span', { class: 'label' }, m('aloud')), texts.map((x, i) => h('p', { class: i < said ? 'said' : null }, x)));
+const quiet = (...kids) => h('section', { class: 'quiet' }, h('span', { class: 'label' }, m('quiet')), kids);
+const nameOf = (id) => G.byId(kit, id).name;
+const names = (ids) => ids.map(nameOf).join(', ');
+const roleIcon = (p) => roleSprite(p.role, { scale: 2 });
+
+// Role art only shows while the players' eyes are shut. The day screens can be seen over a shoulder.
+function grid(ids, chosen, onPick) {
+  const night = kit.game.phase === PHASE.NIGHT;
+  return h('div', { class: 'grid' }, kit.game.players.filter((p) => ids.includes(p.id)).map((p) => h('button', { type: 'button', class: 'pickbtn', id: `pick-${p.id}`,
+    'aria-pressed': String(chosen.includes(p.id)), onClick: () => onPick(p.id) }, night && roleIcon(p), h('span', null, p.name))));
+}
+// above: what has to stay in view next to the button, such as the closing line, however long the list is.
+const dock = (acts, { tabs = true, above = null } = {}) => h('div', { class: 'dock' }, h('div', null, above, acts?.length ? h('div', { class: 'acts' }, acts) : null, tabs && tabBar()));
+
+function tabBar() {
+  return h('div', { class: 'tabs', role: 'tablist' }, ['now', 'players', 'log'].map((k) => h('button', { type: 'button', role: 'tab', id: `tab-${k}`,
+    'aria-selected': String(ui.tab === k), onClick: () => { ui.tab = k; draw(); scrollTo(0, 0); } }, m(`tab.${k}`))));
+}
+// In the day the reminders stay folded, because they name roles.
+function mind() {
+  const list = G.reminders(kit);
+  if (!list.length) return null;
+  const items = h('ul', null, list.map((r) => h('li', null, m(r.key, r.vars))));
+  if (kit.game.phase === PHASE.NIGHT || ui.tab === 'players') return h('section', { class: 'quiet' }, h('span', { class: 'label' }, m('mind')), items);
+  return h('details', { class: 'quiet', open: ui.mind || null, onToggle: (e) => { ui.mind = e.currentTarget.open; } }, h('summary', { id: 'mind' }, `${m('mind')} (${list.length})`), items);
+}
+
+// ---------- setup ----------
+function setupScreen() {
+  const n = kit.names.length; const c = G.countsOf(kit); const v = G.checkSetup(kit);
+  const add = (e) => {
+    e.preventDefault();
+    const input = document.getElementById('newname');
+    const text = input.value;
+    if (text.trim()) set(G.addNames(kit, text));
+    document.getElementById('newname').focus();
+  };
+  const go = (fn) => { ui.tab = 'now'; ui.peeked = false; ui.target = null; set(fn(kit), { top: true }); };
+  return h('main', { class: 'screen' },
+    h('header', { class: 'head' }, h('div', null, h('h1', null, m('title')), h('p', { class: 'sub' }, m('sub'))),
+      h('button', { type: 'button', class: 'chip', id: 'lang', style: 'position:static', onClick: () => { setLang(getLang() === 'th' ? 'en' : 'th'); draw(); } }, getLang() === 'th' ? 'EN' : 'ไทย')),
+    h('h2', null, m('setup.players', { n })),
+    h('form', { class: 'addrow', onSubmit: add },
+      h('input', { type: 'text', id: 'newname', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'done', placeholder: m('setup.name'), 'aria-label': m('setup.name') }),
+      h('button', { class: 'btn', type: 'submit' }, m('setup.add'))),
+    n === 0 ? h('p', { class: 'sub', style: 'text-align:left' }, m('setup.hint'))
+      : h('ul', { class: 'names' }, kit.names.map((name, i) => h('li', null, h('button', { type: 'button', 'aria-label': m('setup.remove', { name }), onClick: () => set(G.removeName(kit, i)) }, name)))),
+    n >= 5 && [
+      h('h2', null, m('setup.roles')),
+      h('div', { class: 'card' }, COUNT_KEYS.map((k) => countRow(k, c[k])),
+        kit.counts && h('button', { type: 'button', class: 'linkbtn', onClick: () => set({ ...kit, counts: null }) }, m('setup.auto'))),
+      h('label', { class: 'row toggle' }, h('span', null, m('setup.reveal')),
+        h('input', { type: 'checkbox', role: 'switch', id: 'reveal', checked: kit.reveal || null, onChange: (e) => set({ ...kit, reveal: e.target.checked }) })),
+    ],
+    !v.ok && n > 0 && h('p', { class: 'errors', role: 'alert' }, v.errors.filter((_, i) => n >= 5 || i === v.errors.findIndex((x) => x.startsWith('Need at least'))).map(tr).join(' ')),
+    n >= 5 && h('h2', null, m('setup.how')),
+    n >= 5 && [['deal', G.startDeal, 'primary'], ['roll', G.startRoll, '']].map(([k, fn, cls]) => h('button', { type: 'button', class: `btn choice ${cls}`, id: `go-${k}`, disabled: !v.ok, onClick: () => go(fn) },
+      h('span', null, m(`setup.${k}`)), h('small', null, m(`setup.${k}Hint`)))),
+    h('p', { class: 'ver' }, `v${APP_VERSION}`));
+}
+function countRow(key, value) {
+  const role = ROLE_LABEL[COUNT_ROLES[key]];
+  const left = h('span', { class: 'rolelabel' }, roleSprite(COUNT_ROLES[key], { scale: 2 }), role);
+  if (key === 'villagers') return h('div', { class: 'row' }, left, h('span', { class: 'sub small' }, m('setup.villagers')), h('span', { class: 'num' }, value));
+  return h('div', { class: 'row' }, left, h('div', { class: 'stepper' },
+    btn('−', () => set(G.setCount(kit, key, value - 1)), 'small', { id: `less-${key}`, 'aria-label': m('setup.fewer', { role }), disabled: value <= 0 }),
+    h('span', { class: 'num' }, value),
+    btn('+', () => set(G.setCount(kit, key, value + 1)), 'small', { id: `more-${key}`, 'aria-label': m('setup.more', { role }), disabled: value >= G.maxCount(key) })));
+}
+
+// ---------- deal: the phone goes round the table ----------
+function dealScreen() {
+  const players = kit.game.players; const p = players[kit.dealAt];
+  if (!p) {
+    return h('main', { class: 'screen deal' }, h('h1', null, m('deal.back')), h('p', { class: 'sub' }, m('deal.backHint')),
+      btn(m('deal.start'), () => move(G.beginNight({ ...kit, screen: 'play' })), 'primary', { id: 'deal-start' }),
+      h('button', { type: 'button', class: 'linkbtn', onClick: () => { ui.peeked = false; set(G.startDeal(kit)); } }, m('deal.again')));
+  }
+  const hold = (on) => { if (ui.holding === on) return; ui.holding = on; if (on) ui.peeked = true; draw(); };
+  dealHold = hold;
+  const last = kit.dealAt === players.length - 1;
+  return h('main', { class: 'screen deal' },
+    h('p', { class: 'sub' }, m('deal.count', { a: kit.dealAt + 1, b: players.length })),
+    h('h1', null, m('deal.pass', { name: p.name })),
+    h('div', { class: `rolecard${ui.holding ? ' shown' : ''}`, id: 'card', tabindex: '0', role: 'button', 'aria-label': m('deal.hold', { name: p.name }),
+        onPointerdown: (e) => { e.preventDefault(); hold(true); }, onContextmenu: (e) => e.preventDefault(),
+        onKeydown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hold(true); } }, onKeyup: () => hold(false) },
+      h('div', { class: 'front' }, m('deal.hold', { name: p.name })),
+      // The role is only in the page while the card is held.
+      ui.holding && h('div', { class: `back role-${p.role}` }, roleSprite(p.role, { scale: 8 }), h('div', { class: 'rolename' }, ROLE_LABEL[p.role]), h('p', { class: 'roledesc' }, ROLE_BLURB[p.role]))),
+    h('p', { class: 'sub' }, m('deal.only')),
+    btn(m(last ? 'deal.last' : 'deal.next'), () => { ui.peeked = false; ui.holding = false; set({ ...kit, dealAt: kit.dealAt + 1 }); }, 'primary', { id: 'deal-next', disabled: !ui.peeked || ui.holding }));
+}
+let dealHold = null;
+for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => dealHold?.(false));
+
+// ---------- roll call ----------
+function openLine(role) { return role === 'werewolf' || role === 'wolfcub' ? m(`open.${role}`) : m('open.other', { role: ROLE_LABEL[role] }); }
+const closeLine = (role) => (role === 'werewolf' ? m('close.werewolf') : m('close.other', { role: ROLE_LABEL[role] }));
+
+function rollScreen() {
+  const keys = G.rollKeys(kit); const key = keys[kit.roll.at]; const role = COUNT_ROLES[key];
+  const need = G.countsOf(kit)[key]; const have = kit.roll.picks[key] ?? [];
+  const last = kit.roll.at === keys.length - 1;
+  return h('main', { class: 'screen' },
+    h('header', { class: 'top' }, h('h1', null, m('roll.title'), h('small', null, m('deal.count', { a: kit.roll.at + 1, b: keys.length })))),
+    aloud([kit.roll.at === 0 && m('roll.first'), openLine(role)].filter(Boolean)),
+    quiet(h('div', { class: 'who' }, roleSprite(role, { scale: 2 }), h('span', null, m('roll.tap', { a: have.length, b: need })))),
+    h('div', { class: 'grid' }, kit.names.map((name, i) => {
+      const owner = G.rollOwner(kit, i); const other = owner && owner !== key;
+      return h('button', { type: 'button', class: 'pickbtn', id: `pick-${i}`, 'aria-pressed': String(owner === key), disabled: other || null, onClick: () => set(G.rollToggle(kit, i)) },
+        owner && roleSprite(COUNT_ROLES[owner], { scale: 2 }), h('span', null, name));
+    })),
+    dock([btn(m('roll.back'), () => move(G.rollStep(kit, -1))), btn(m(last ? 'roll.done' : 'roll.next'), () => move(G.rollStep(kit, 1)), 'primary', { id: 'next', disabled: !G.rollDone(kit) })], { tabs: false, above: aloud([closeLine(role)], { closing: true }) }));
+}
+
+// ---------- play ----------
+function playScreen() {
+  const s = kit.game; const night = s.phase === PHASE.NIGHT;
+  const title = s.phase === PHASE.GAMEOVER ? m('top.over') : m(night ? 'top.night' : 'top.day', { n: s.round });
+  const now = { [PHASE.NIGHT]: nightNow, [PHASE.DAY]: dayNow, [PHASE.VOTE]: resultNow, [PHASE.SHOT]: shotNow, [PHASE.GAMEOVER]: overNow }[s.phase];
+  const [body, acts, above] = ui.tab === 'players' ? [playersTab(), null] : ui.tab === 'log' ? [logTab(), null] : now();
+  return h('main', { class: 'screen' },
+    h('header', { class: 'top' }, h('h1', null, title, h('small', null, m('top.alive', { n: G.living(kit).length }))),
+      night && h('button', { type: 'button', class: 'chip', id: 'music', 'aria-pressed': String(!!storage.get(`${KEY}.music`)), onClick: () => { storage.set(`${KEY}.music`, !storage.get(`${KEY}.music`)); draw(); } }, m('top.music')),
+      h('button', { type: 'button', class: 'chip', id: 'undo', disabled: !G.canUndo(kit), onClick: () => { ui.tab = 'now'; move(G.undo(kit)); } }, m('top.undo')),
+      h('button', { type: 'button', class: 'chip', id: 'hide', onClick: () => { ui.covered = true; draw(); } }, m('top.hide'))),
+    body, dock(acts, { above }));
+}
+
+function nightNow() {
+  const step = G.stepNow(kit); const s = kit.game; const d = kit.draft;
+  const back = btn(m('night.back'), () => move(G.moveStep(kit, -1)), '', { id: 'back', disabled: d.step === 0 });
+  // Moving on with nothing entered is allowed, but it should not look like the thing to do.
+  const next = (label, plain = false) => btn(label, () => move(G.moveStep(kit, 1)), plain ? 'grow' : 'primary', { id: 'next' });
+  const pick = (v) => set(G.pickNight(kit, step, v));
+
+  if (step.kind === 'sleep') return [[aloud([m('night.sleep')]), quiet(h('p', null, m('night.sleepHint'))), mind()], [next(m('night.begin'))]];
+  if (step.kind === 'dawn') return dawnCheck(back);
+
+  const closing = aloud([m(`${step.kind}.close`)], { closing: true });
+  if (step.kind === 'wolves') {
+    const pack = G.living(kit).filter((p) => ROLES[p.role].team === 'wolves');
+    const kills = G.killsAllowed(kit);
+    return [[
+      aloud([m(s.round === 1 ? 'wolves.first' : 'wolves.open')]),
+      quiet(h('div', { class: 'who' }, roleSprite('werewolf', { scale: 2 }), h('span', null, m('night.wake', { names: pack.map((p) => p.name).join(', ') }))),
+        kills === 0 && h('p', null, m('wolves.sick')), kills === 2 && h('p', null, m('wolves.two'))),
+      kills > 0 && grid(G.targetsFor(kit, step), d.wolves, pick),
+    ], [back, kills > 0 && !d.wolves.length ? next(m('night.nobody'), true) : next(m('night.next'))], closing];
+  }
+
+  const p = step.actorId && G.byId(kit, step.actorId);
+  const head = [aloud([m(`${step.kind}.open`)])];
+  if (!p) return [[head, quiet(h('div', { class: 'who' }, roleSprite(step.role, { scale: 2 }), h('span', null, m('night.dead'))))], [back, next(m('night.next'))], closing];
+  const mine = d.picks[p.id];
+  const targets = G.targetsFor(kit, step);
+  const wakes = [h('div', { class: 'who' }, roleIcon(p), h('span', null, m('night.wake', { names: p.name }))),
+    step.of > 1 && h('p', null, m('night.which', { nth: step.n, of: step.of, name: p.name }))];
+  const go = mine ? next(m('night.next')) : next(m(step.kind === 'witch' ? 'witch.pass' : 'night.nobody'), true);
+
+  if (step.kind === 'bodyguard') {
+    const no = s.bodyguardLast && G.byId(kit, s.bodyguardLast);
+    return [[head, quiet(wakes, no?.alive && h('p', null, m('bodyguard.last', { name: no.name }))), grid(targets, [mine], pick)], [back, go], closing];
+  }
+  if (step.kind === 'seer') {
+    const wolf = mine && G.seerSees(kit, mine);
+    return [[head, quiet(wakes, p.promoted && h('p', null, m('seer.promoted', { name: p.name }))), grid(targets, [mine], pick)], [back, go],
+    [mine && h('div', { class: `verdict${wolf ? ' wolf' : ''}`, role: 'status' }, m(wolf ? 'seer.wolf' : 'seer.clean')), closing]];
+  }
+  // Witch: at most one potion a night, so heal and poison share one choice.
+  const poisoned = /^poison:(.+)$/.exec(mine ?? '')?.[1];
+  return [[head,
+    quiet(wakes, h('p', null, d.wolves.length ? m('witch.victim', { names: names(d.wolves) }) : m('witch.noVictim'))),
+    p.potions.heal ? d.wolves.map((id) => h('button', { type: 'button', class: 'pickbtn wide', id: `heal-${id}`, 'aria-pressed': String(mine === `heal:${id}`), onClick: () => pick(`heal:${id}`) }, h('span', null, m('witch.heal', { name: nameOf(id) }))))
+      : h('p', { class: 'sub', style: 'text-align:left' }, m('witch.healUsed')),
+    p.potions.poison ? [h('h2', null, m('witch.poison')), grid(targets, [poisoned], (id) => pick(`poison:${id}`))] : h('p', { class: 'sub', style: 'text-align:left' }, m('witch.poisonUsed'))], [back, go], closing];
+}
+
+// The last look before the picks count: everything entered, anything missing in amber, and who dies.
+function dawnCheck(back) {
+  const { dead, error } = G.previewDawn(kit);
+  const none = m('dawn.none');
+  const rows = G.nightSteps(kit).filter((x) => x.kind === 'wolves' || x.actorId).map((x) => {
+    if (x.kind === 'wolves') return G.killsAllowed(kit) === 0 ? null : [m('dawn.wolves'), kit.draft.wolves.length ? names(kit.draft.wolves) : null];
+    const v = kit.draft.picks[x.actorId];
+    const potion = /^(heal|poison):(.+)$/.exec(v ?? '');
+    const witch = x.kind === 'witch';
+    return [ROLE_LABEL[x.role] + (x.of > 1 ? ` ${x.n}` : ''), potion ? m(`dawn.${potion[1]}s`, { name: nameOf(potion[2]) }) : v ? nameOf(v) : null, witch];
+  }).filter(Boolean);
+  return [[h('h2', null, m('dawn.check')),
+    quiet(h('dl', { class: 'facts' }, rows.flatMap(([k, v, calm]) => [h('dt', null, k), h('dd', { class: v || calm ? null : 'none' }, v ?? none)]))),
+    h('p', { class: 'total', role: 'status' }, error ? tr(error) : dead.length ? m('dawn.dies', { names: names(dead) }) : m('dawn.nobody'))],
+  [back, btn(m('dawn.wake'), () => move(G.wakeVillage(kit)), 'primary', { id: 'next' })]];
+}
+
+const newsLines = () => kit.game.lines.map(line);
+
+function dayNow() {
+  const s = kit.game; const { outId, tie } = G.voteOutcome(kit);
+  const main = outId ? btn(m('day.out', { name: nameOf(outId) }), () => move(G.endVote(kit)), 'primary', { id: 'next' })
+    : btn(m(tie ? 'day.tie' : 'day.nobody'), () => move(G.endVote(kit)), tie ? 'primary' : 'grow', { id: 'next' });
+  return [[aloud([...(kit.said ? [] : [m('day.open')]), ...newsLines()], { said: kit.said }), mind(),
+    h('h2', null, m('day.vote')), h('p', { class: 'sub', style: 'text-align:left' }, m('day.voteHint')),
+    h('div', { class: 'screen', style: 'gap:8px' }, G.living(kit).map((p) => {
+      const n = kit.hands[p.id] ?? 0;
+      return h('div', { class: 'hand' },
+        h('button', { type: 'button', class: 'pickbtn', id: `pick-${p.id}`, 'aria-pressed': String(outId === p.id), 'aria-label': m('day.hands', { name: p.name, n }), onClick: () => set(G.addHand(kit, p.id, 1)) },
+          h('span', null, p.name), n > 0 && h('span', { class: 'count' }, n)),
+        n > 0 && btn('−', () => set(G.addHand(kit, p.id, -1)), 'less', { id: `less-${p.id}`, 'aria-label': m('day.less', { name: p.name }) }));
+    }))],
+  [outId && btn(m('day.none'), () => move(G.endVote(kit, { nobody: true })), '', { id: 'nobody' }), main]];
+}
+
+function resultNow() {
+  const s = kit.game;
+  return [[aloud(newsLines(), { said: kit.said }), mind()],
+    [btn(s.winner ? m('vote.end') : m('vote.night', { n: s.round + 1 }), () => move(G.afterVote(kit)), 'primary', { id: 'next' })]];
+}
+
+function shotNow() {
+  const s = kit.game; const hunter = G.byId(kit, s.shots[0]);
+  const ask = kit.reveal ? `${hunter.name} was the Hunter! One last shot…` : `${hunter.name} gets one last shot…`;
+  return [[aloud([...(s.afterShot === 'day' && !kit.said ? [m('day.open')] : []), ...newsLines(), tr(ask)], { said: kit.said }), h('h2', null, m('shot.pick', { name: hunter.name })),
+    grid(G.living(kit).map((p) => p.id), [ui.target], (id) => { ui.target = ui.target === id ? null : id; draw(); })],
+  [btn(m('shot.none'), () => move(G.shoot(kit, null)), ui.target ? '' : 'grow', { id: 'none' }),
+    ui.target && btn(m('shot.fire', { name: nameOf(ui.target) }), () => move(G.shoot(kit, ui.target)), 'primary', { id: 'next' })]];
+}
+
+function overNow() {
+  const s = kit.game;
+  const win = s.history.findLast((e) => e.kind === 'end')?.text ?? '';
+  const cls = s.winner === 'village' ? 'villwin' : s.winner === 'jester' ? 'jesterwin' : 'wolfwin';
+  const fresh = s.lines.slice(kit.said).map(line);
+  // A game that ends at dawn still has a village to wake first.
+  if (!kit.said && s.history.findLast((e) => e.kind !== 'end')?.kind === 'night') fresh.unshift(m('day.open'));
+  return [[aloud(fresh.length ? fresh : [tr(win)]), fresh.length > 0 && h('div', { class: `aloud big ${cls}` }, h('p', null, tr(win))),
+    h('h2', null, m('over.roles')), board(false),
+    btn(m(ui.copied ? 'over.copied' : 'over.copy'), copyStory, '', { id: 'copy' })],
+  [btn(m('over.again'), () => { ui.tab = 'now'; move(G.nextGame(kit)); }, 'primary', { id: 'next' })]];
+}
+async function copyStory() {
+  const roles = kit.game.players.map((p) => `${p.name}: ${ROLE_LABEL[p.role]}`).join('\n');
+  const story = rounds().map(([title, items]) => `${title}\n${items.map((x) => `- ${x}`).join('\n')}`).join('\n\n');
+  try { await navigator.clipboard.writeText(`${roles}\n\n${story}`); ui.copied = true; draw(); } catch { /* clipboard blocked */ }
+}
+
+// ---------- players ----------
+function board(tappable = true) {
+  return h('ul', { class: 'players board' }, kit.game.players.map((p) => {
+    const d = kit.deaths[p.id];
+    const bits = [ROLE_LABEL[p.role], !p.alive && d && `${m(`players.${d.kind}`, { n: d.round })}, ${m(`how.${d.how}`)}`].filter(Boolean).join(' · ');
+    return h('li', null, h(tappable ? 'button' : 'div', { type: tappable ? 'button' : null, id: tappable ? `row-${p.id}` : null, class: `player${p.alive ? '' : ' dead'}`, onClick: tappable ? () => { ui.sheet = p.id; draw(); } : null },
+      roleIcon(p), h('span', { class: 'pname' }, h('b', null, p.name), h('i', null, bits), kit.notes[p.id] && h('i', null, kit.notes[p.id]))));
+  }));
+}
+function playersTab() {
+  const { wolves, others } = G.sides(kit);
+  return [h('p', { class: 'sub', style: 'text-align:left' }, m('players.sides', { w: wolves, o: others }), ' ', m('players.tap')), mind(), board()];
+}
+
+function sheet(id) {
+  const p = G.byId(kit, id); const ok = G.canCorrect(kit); const running = kit.game.phase !== PHASE.GAMEOVER;
+  const close = () => { ui.sheet = null; draw(); };
+  const fix = (next) => { ui.sheet = null; set(next); };
+  return h('div', null, h('div', { class: 'sheet-backdrop', onClick: close }),
+    h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': p.name },
+      h('h3', null, p.name),
+      h('label', null, m('sheet.note'), h('textarea', { id: 'note', placeholder: m('sheet.notePlace'), maxlength: '200',
+        onInput: (e) => { kit = { ...kit, notes: { ...kit.notes, [id]: e.target.value } }; storage.set(KEY, kit); } }, kit.notes[id] ?? '')),
+      running && !ok && h('p', { class: 'sub' }, m('sheet.locked')),
+      ok && p.alive && h('details', null, h('summary', { class: 'btn', style: 'display:block' }, m('sheet.role')),
+        h('div', { class: 'grid', style: 'margin-top:8px' }, Object.keys(ROLES).filter((r) => r !== p.role).map((r) => h('button', { type: 'button', class: 'pickbtn', id: `role-${r}`, onClick: () => fix(G.changeRole(kit, id, r)) }, roleSprite(r, { scale: 2 }), h('span', null, ROLE_LABEL[r]))))),
+      ok && !p.alive && btn(m('sheet.back'), () => fix(G.bringBack(kit, id)), '', { id: 'revive' }),
+      running && p.alive && h('button', { type: 'button', class: 'btn choice', id: 'left', onClick: () => fix(G.playerLeft(kit, id)) }, h('span', null, m('sheet.left')), h('small', null, m('sheet.leftHint'))),
+      btn(m('sheet.close'), close, 'primary', { id: 'sheet-close' })));
+}
+
+// ---------- log ----------
+function rounds() {
+  const out = new Map();
+  for (const e of kit.game.history) {
+    const title = e.kind === 'end' ? m('top.over') : m(`players.${e.kind}`, { n: e.round });
+    const text = e.key ? m(e.key, { ...e.vars, ...(e.vars.from ? { from: ROLE_LABEL[e.vars.from], to: ROLE_LABEL[e.vars.to] } : {}) }) : line(e.text);
+    if (!out.has(title)) out.set(title, []);
+    out.get(title).push(text);
+  }
+  return [...out];
+}
+function logTab() {
+  const list = rounds();
+  const quit = () => { if (!ui.quitAsk) { ui.quitAsk = true; draw(); return; } ui.tab = 'now'; move(G.nextGame(kit)); };
+  return [list.length ? h('div', { class: 'rounds' }, list.reverse().map(([title, items]) => [h('h3', null, title), h('ul', null, items.map((x) => h('li', null, x)))])) : h('p', { class: 'sub' }, m('log.empty')),
+    kit.game.phase !== PHASE.GAMEOVER && h('button', { type: 'button', class: 'linkbtn danger', id: 'quit', onClick: quit }, m(ui.quitAsk ? 'quit.sure' : 'quit'))];
+}
+
+// ---------- cover ----------
+// Hold for half a second, so a phone picked up from the table does not open by accident.
+function cover() {
+  let timer = null;
+  const open = () => { ui.covered = false; draw(); };
+  const stop = (e) => { clearTimeout(timer); e.currentTarget.classList.remove('held'); };
+  const press = (e) => { if (e.repeat || (e.key && e.key !== ' ' && e.key !== 'Enter')) return; e.preventDefault(); e.currentTarget.classList.add('held'); clearTimeout(timer); timer = setTimeout(open, 500); };
+  return h('div', { class: 'cover', role: 'dialog', 'aria-modal': 'true', 'aria-label': m('cover.hint') },
+    h('button', { type: 'button', id: 'uncover', onPointerdown: press, onPointerup: stop, onPointerleave: stop, onPointercancel: stop, onKeydown: press, onKeyup: stop, onContextmenu: (e) => e.preventDefault() }, m('cover.hold')),
+    h('p', null, m('cover.hint')));
+}
+
+// ---------- night music ----------
+let track = null;
+function playMusic() {
+  const on = kit.screen === 'play' && kit.game.phase === PHASE.NIGHT && !!storage.get(`${KEY}.music`);
+  if (!on) { track?.pause(); return; }
+  if (!track) { track = new Audio(`../assets/night-loop.mp3?v=${APP_VERSION}`); track.loop = true; }
+  if (track.paused) track.play().catch(() => { /* needs a tap: the next one redraws and tries again */ });
+}
+
+setLang(getLang());
+draw();
