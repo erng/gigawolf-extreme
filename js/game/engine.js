@@ -58,7 +58,7 @@ export function createState({ hostId, roomCode }) {
     players: [],            // { id, name, connected, role, alive, ready, revealed, potions }
     round: 0,
     night: null,            // { picks, picks2, seerResult, doubleKill, victims }
-    bodyguardLast: null,    // who the bodyguard protected last night
+    guarded: {},            // bodyguard id -> who they protected last night (each has their own no-repeat rule)
     seerLog: [],            // { round, targetId, isWolf }
     vote: null,             // { votes, stage:'voting'|'result', result }
     cubDied: false,         // a wolf cub died: the wolves kill twice on the next night
@@ -287,7 +287,7 @@ function startGame(state, _a, isHost, rng, fx) {
   state.history = [];
   state.lines = [];
   state.seerLog = [];
-  state.bodyguardLast = null;
+  state.guarded = {};
   state.cubDied = false;
   state.diseasedDied = false;
   state.promotions = 0;
@@ -447,7 +447,7 @@ export function nightTargets(state, player) {
     case 'seer': return alive.filter((p) => p.id !== player.id).map((p) => p.id);
     case 'bodyguard':
       return alive
-        .filter((p) => p.id !== state.bodyguardLast)
+        .filter((p) => p.id !== state.guarded?.[player.id])
         .filter((p) => state.settings.bodyguardSelfProtect || p.id !== player.id)
         .map((p) => p.id);
     case 'witch': return alive.filter((p) => p.id !== player.id).map((p) => p.id); // poison targets
@@ -534,9 +534,9 @@ function resolveNight(state, rng, fx) {
   state.lines = [];
   flushKickNotes(state);
   const victims = n.victims ?? computeVictims(state, rng);
-  const bg = state.players.find((p) => p.alive && p.role === 'bodyguard');
-  const protectedId = bg ? n.picks[bg.id] ?? null : null;
-  state.bodyguardLast = protectedId; // skipping a night resets the restriction
+  const guards = state.players.filter((p) => p.alive && p.role === 'bodyguard');
+  state.guarded = Object.fromEntries(guards.filter((p) => n.picks[p.id] != null).map((p) => [p.id, n.picks[p.id]])); // skipping a night resets the restriction
+  const guarded = new Set(Object.values(state.guarded));
 
   const healed = new Set();
   const poisoned = new Set();
@@ -546,7 +546,7 @@ function resolveNight(state, rng, fx) {
     (m[1] === 'heal' ? healed : poisoned).add(m[2]);
   }
 
-  const dying = new Set(victims.filter((id) => id !== protectedId && !healed.has(id)));
+  const dying = new Set(victims.filter((id) => !guarded.has(id) && !healed.has(id)));
   // The lucky horseshoe blocks one wolf attack that would have killed its holder (not the Witch's poison).
   const hs = state.horseshoe;
   const shoed = hs && !hs.used && dying.has(hs.id) ? hs.id : null;
@@ -555,7 +555,7 @@ function resolveNight(state, rng, fx) {
 
   // Keep seating order so the announcement order is stable.
   const dead = state.players.filter((p) => dying.has(p.id) && p.alive);
-  recordNight(state, n, victims, protectedId, bg, healed, poisoned, dead, shoed);
+  recordNight(state, n, victims, guards, guarded, healed, poisoned, dead, shoed);
   for (const p of dead) killPlayer(state, p);
   // Only a wolf night-kill of the Diseased makes the next night a sick one (not poison, vote or shot).
   if (dead.some((p) => p.role === 'diseased' && victims.includes(p.id))) {
@@ -580,7 +580,7 @@ function suspicionLine(state, n) {
   say(state, `Most suspected: ${state.players.filter((p) => counts.get(p.id) === top).map((p) => p.name).join(' and ')}.`);
 }
 
-function recordNight(state, n, victims, protectedId, bg, healed, poisoned, dead, shoed) {
+function recordNight(state, n, victims, guards, guarded, healed, poisoned, dead, shoed) {
   const at = (id) => who(byId(state, id));
   for (const w of livingWolves(state)) {
     const targets = [n.picks[w.id], n.picks2[w.id]].filter((x) => x != null);
@@ -589,7 +589,7 @@ function recordNight(state, n, victims, protectedId, bg, healed, poisoned, dead,
   }
   if (n.noKill) hist(state, 'night', 'The wolves were too sick to kill.');
   else hist(state, 'night', victims.length ? `The wolves' victim${victims.length > 1 ? 's' : ''}: ${victims.map(at).join(' and ')}.` : 'The wolves attacked nobody.');
-  if (bg) hist(state, 'night', protectedId ? `${who(bg)} protected ${at(protectedId)}.` : `${who(bg)} protected nobody.`);
+  for (const g of guards) hist(state, 'night', state.guarded[g.id] ? `${who(g)} protected ${at(state.guarded[g.id])}.` : `${who(g)} protected nobody.`);
   for (const w of state.players.filter((p) => p.role === 'witch')) {
     const pick = n.picks[w.id];
     const m = /^(heal|poison):(.+)$/.exec(String(pick));
@@ -601,13 +601,13 @@ function recordNight(state, n, victims, protectedId, bg, healed, poisoned, dead,
     hist(state, 'night', `${who(sr)} checked ${who(t)}: ${isWolf(t.role) ? 'a werewolf' : 'not a werewolf'}.`);
   }
   for (const id of victims) {
-    if (id === protectedId) hist(state, 'night', `${at(id)} was attacked but the Bodyguard's protection saved them.`);
+    if (guarded.has(id)) hist(state, 'night', `${at(id)} was attacked but the Bodyguard's protection saved them.`);
     else if (healed.has(id)) hist(state, 'night', `${at(id)} was attacked but the Witch's heal potion saved them.`);
     else if (id === shoed) hist(state, 'night', `${at(id)} was attacked but the lucky horseshoe saved them.`);
   }
   if (!dead.length) hist(state, 'night', 'Nobody died.');
   for (const p of dead) {
-    const wolfKill = victims.includes(p.id) && p.id !== protectedId && !healed.has(p.id) && p.id !== shoed;
+    const wolfKill = victims.includes(p.id) && !guarded.has(p.id) && !healed.has(p.id) && p.id !== shoed;
     const poison = poisoned.has(p.id);
     const cause = wolfKill && poison ? 'killed by the wolves and poisoned by the Witch' : poison ? 'poisoned by the Witch' : 'killed by the wolves';
     hist(state, 'night', `${who(p)} died: ${cause}.`);
@@ -835,7 +835,7 @@ function playAgain(state, isHost) {
   state.night = null;
   state.vote = null;
   state.winner = null;
-  state.bodyguardLast = null;
+  state.guarded = {};
   state.cubDied = false;
   state.diseasedDied = false;
   state.promotions = 0;
