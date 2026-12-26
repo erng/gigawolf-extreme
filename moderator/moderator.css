@@ -39,6 +39,7 @@ details.quiet[open] > summary { margin-bottom: 8px; }
 .quiet p { margin: 0; overflow-wrap: anywhere; } .quiet p + p { margin-top: 8px; }
 .quiet ul { margin: 0; padding: 0 0 0 1.1em; display: grid; gap: 6px; }
 .who { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.who .change { margin-left: auto; padding: 0 4px; flex: none; }
 .who .sprite { width: 40px; height: 40px; }
 
 /* pick someone */

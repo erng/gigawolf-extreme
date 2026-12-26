@@ -15,13 +15,13 @@ export const MAX_NAME = 20;
 const UNDO_MAX = 30;
 
 export const newKit = () => ({
-  v: 1,
-  screen: 'setup',   // 'setup' | 'deal' | 'roll' | 'play'
+  v: 2,
+  screen: 'setup',   // 'setup' | 'deal' | 'play'
   names: [],         // seating order
   counts: null,      // null = the suggested classic set for this many players
-  reveal: false,     // roles are said out loud when someone dies
+  reveal: true,      // the dead show their card, so the role is said out loud
   dealAt: 0,         // deal: whose turn it is to look at the phone
-  roll: null,        // roll call: { at, picks: { roleKey: [names index] } }
+  meet: null,        // real cards, night 1 only: who woke up for each call, { step key: [player ids], cub: [ids] }
   game: null,        // engine state
   slots: {},         // role id -> player ids called at night, in a fixed order
   draft: null,       // tonight's entries, only sent to the engine at dawn: { step, wolves, picks }
@@ -73,11 +73,8 @@ function balance(counts, n) {
 const NONE = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0]));
 export const countsOf = (kit) => ({ ...NONE, ...(kit.counts ?? presetFor(kit.names.length) ?? { wolves: 1, seer: 1, bodyguard: 1 }) });
 
-// One Bodyguard at most: the engine only ever protects with the first living one, so a second would be told
-// they protect someone and be wrong.
-export const maxCount = (key) => (key === 'bodyguard' ? 1 : 15);
 export function setCount(kit, key, value) {
-  const c = { ...countsOf(kit), [key]: Math.max(0, Math.min(maxCount(key), value)) };
+  const c = { ...countsOf(kit), [key]: Math.max(0, value) };
   return { ...kit, counts: balance(c, kit.names.length) };
 }
 export const checkSetup = (kit) => validate(countsOf(kit), kit.names.length);
@@ -91,7 +88,7 @@ export function start(kit, roles = null, rng = createRng()) {
   const r = reduce(s, { kind: 'startGame', by: MOD }, rng);
   if (r.error) return { ...kit, error: r.error.message };
   if (roles) r.state.players.forEach((p, i) => giveRole(p, roles[i]));
-  const next = { ...copy(kit), game: r.state, slots: {}, draft: null, hands: {}, said: 0, deaths: {}, notes: {}, past: [], roll: null, dealAt: 0 };
+  const next = { ...copy(kit), game: r.state, slots: {}, draft: null, hands: {}, said: 0, deaths: {}, notes: {}, past: [], meet: null, dealAt: 0 };
   next.slots = fillSlots(next);
   return next;
 }
@@ -105,31 +102,63 @@ export const startDeal = (kit, rng) => {
   return k.error ? k : { ...k, screen: 'deal' };
 };
 
-// ---------- roll call: the moderator taps who has which card ----------
-export const rollKeys = (kit) => COUNT_KEYS.filter((k) => k !== 'villagers' && countsOf(kit)[k] > 0);
-export const startRoll = (kit) => ({ ...copy(kit), screen: 'roll', roll: { at: 0, picks: {} } });
-export function rollToggle(kit, i) {
-  const next = copy(kit);
-  const key = rollKeys(kit)[kit.roll.at];
-  if (rollOwner(kit, i) && rollOwner(kit, i) !== key) return kit; // already has another card
-  const now = next.roll.picks[key] ?? [];
-  const max = countsOf(kit)[key];
-  if (now.includes(i)) next.roll.picks[key] = now.filter((x) => x !== i);
-  else next.roll.picks[key] = [...now, i].slice(-max); // one too many: the oldest tap gives way
-  return next;
+// ---------- real cards ----------
+// The players were dealt cards and the moderator does not know who has what. Night 1 finds out: each role is
+// called as usual, the moderator taps who woke up, then who they point at. The roles with no night power are
+// called too, once, because the app has to know them before they matter (a Hunter's shot, a Prince's escape).
+// Until someone is tapped they stand in as a Villager, and whoever is never tapped is one.
+export function startCards(kit) {
+  const k = start(kit, kit.names.map(() => 'villager'));
+  return k.error ? k : beginNight({ ...k, screen: 'play', meet: {} });
 }
-export const rollOwner = (kit, i) => Object.keys(kit.roll.picks).find((k) => kit.roll.picks[k].includes(i)) ?? null;
-export const rollDone = (kit) => (kit.roll.picks[rollKeys(kit)[kit.roll.at]] ?? []).length === countsOf(kit)[rollKeys(kit)[kit.roll.at]];
-export function rollStep(kit, by) {
-  const at = kit.roll.at + by;
-  if (at < 0) return { ...copy(kit), screen: 'setup', roll: null };
-  if (at < rollKeys(kit).length) return { ...copy(kit), roll: { ...copy(kit.roll), at } };
-  const roles = kit.names.map((_, i) => COUNT_ROLES[rollOwner(kit, i) ?? 'villagers']);
-  const k = start(kit, roles);
-  if (k.error) return k;
-  const night = beginNight({ ...k, screen: 'play' });
-  night.draft.step = 1; // everyone already has their eyes closed
-  return night;
+export const meeting = (kit) => !!kit.meet && kit.game?.phase === PHASE.NIGHT;
+
+function meetSteps(kit) {
+  const c = countsOf(kit);
+  const steps = [{ key: 'sleep', kind: 'sleep' }];
+  for (const call of CALLS) {
+    if (call === 'wolves') { steps.push({ key: 'wolves', kind: 'wolves', need: c.wolves + c.wolfcub, cubs: c.wolves ? c.wolfcub : 0 }); continue; }
+    for (let i = 0; i < c[call]; i++) {
+      const key = `${call}:${i}`;
+      steps.push({ key, kind: call, role: call, need: 1, actorId: kit.meet[key]?.[0] ?? null, n: i + 1, of: c[call] });
+    }
+  }
+  for (const k of COUNT_KEYS) {
+    if (c[k] > 0 && !['wolves', 'wolfcub', 'villagers', ...CALLS].includes(k)) steps.push({ key: k, kind: 'meet', role: COUNT_ROLES[k], need: c[k] });
+  }
+  return [...steps, { key: 'dawn', kind: 'dawn' }];
+}
+
+export const metIds = (kit, step) => kit.meet[step.key] ?? [];
+export const metAt = (kit, id) => Object.keys(kit.meet).find((k) => k !== 'cub' && kit.meet[k].includes(id)) ?? null;
+export const cubIds = (kit) => kit.meet.cub ?? [];
+// Is everyone this step wakes known? Always true outside a card game's first night.
+export const metAll = (kit, step) => !meeting(kit) || !step.need || (metIds(kit, step).length === step.need && cubIds(kit).length >= (step.cubs ?? 0));
+export const knownRole = (kit, id) => !meeting(kit) || metAt(kit, id) !== null;
+
+export function meetToggle(kit, step, id) {
+  const owner = metAt(kit, id);
+  if (owner && owner !== step.key) return kit; // already has another card
+  return assign(kit, { [step.key]: toggled(metIds(kit, step), id, step.need) });
+}
+export const meetCub = (kit, id) => assign(kit, { cub: toggled(cubIds(kit), id, countsOf(kit).wolfcub) });
+export const meetAgain = (kit, step) => assign(kit, { [step.key]: [], ...(step.kind === 'wolves' ? { cub: [] } : {}) });
+const toggled = (list, id, max) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id].slice(-max)); // one too many: the oldest tap gives way
+
+function assign(kit, patch) {
+  const next = copy(kit);
+  Object.assign(next.meet, patch);
+  const m = next.meet;
+  if (m.cub) m.cub = m.cub.filter((id) => m.wolves?.includes(id));
+  const onlyCubs = countsOf(kit).wolves === 0;
+  next.slots = {};
+  for (const p of next.game.players) {
+    const key = metAt(next, p.id);
+    const role = !key ? 'villager' : key === 'wolves' ? (onlyCubs || m.cub?.includes(p.id) ? 'wolfcub' : 'werewolf') : key.includes(':') ? key.split(':')[0] : COUNT_ROLES[key];
+    if (p.role !== role) giveRole(p, role);
+  }
+  for (const step of meetSteps(next)) if (step.actorId) (next.slots[step.role] ??= []).push(step.actorId);
+  return dropStale(next);
 }
 
 // ---------- night ----------
@@ -172,6 +201,7 @@ export function beginNight(kit) {
 // The night as a list of steps: { key, kind, role, actorId, n, of }. actorId is null when the role is dead
 // and only called for show.
 export function nightSteps(kit) {
+  if (meeting(kit)) return meetSteps(kit);
   const steps = [{ key: 'sleep', kind: 'sleep' }];
   for (const call of CALLS) {
     if (call === 'wolves') { steps.push({ key: 'wolves', kind: 'wolves' }); continue; }
@@ -245,7 +275,7 @@ export function previewDawn(kit) {
 export function wakeVillage(kit) {
   const r = enterPicks(kit);
   if (r.error) return { ...kit, error: r.error };
-  const next = { ...remember(kit), game: r.game, draft: null, hands: {}, said: 0 };
+  const next = { ...remember(kit), game: r.game, meet: null, draft: null, hands: {}, said: 0 };
   // One line per wolf says the same thing: the pack's victim line is enough.
   tidy(next, kit.game.history.length, (e) => (/ (wanted to kill .+|did not pick a victim|could not kill tonight \(.+\))\.$/.test(e.text) ? null : e));
   return finish(next);
@@ -306,10 +336,12 @@ export function shoot(kit, targetId) {
 export const afterVote = (kit) => beginNight(remember(kit));
 
 // ---------- corrections ----------
-export const canCorrect = (kit) => [PHASE.NIGHT, PHASE.DAY, PHASE.VOTE].includes(kit.game?.phase);
+// Not on a card game's first night: the taps there are the roles, and Back changes them.
+export const canCorrect = (kit) => !meeting(kit) && [PHASE.NIGHT, PHASE.DAY, PHASE.VOTE].includes(kit.game?.phase);
 
 // Someone has to go home. The engine takes them out without setting off any power.
 export function playerLeft(kit, id) {
+  if (meeting(kit)) return kit;
   const next = remember(kit);
   const said = kit.game.phase === PHASE.NIGHT ? 0 : kit.game.lines.length;
   const r = reduce(next.game, { kind: 'kick', by: MOD, targetId: id }, createRng());
@@ -353,8 +385,11 @@ function keepStep(before, kit) {
   const key = stepNow(before).key;
   const steps = nightSteps(kit);
   const at = steps.findIndex((s) => s.key === key);
-  const d = kit.draft;
-  d.step = at >= 0 ? at : Math.min(d.step, steps.length - 1);
+  kit.draft.step = at >= 0 ? at : Math.min(kit.draft.step, steps.length - 1);
+  return dropStale(kit);
+}
+function dropStale(kit) {
+  const d = kit.draft; const steps = nightSteps(kit);
   d.wolves = d.wolves.filter((id) => wolfTargets(kit).includes(id));
   d.picks = Object.fromEntries(Object.entries(d.picks).filter(([by, pick]) => {
     const step = steps.find((s) => s.actorId === by);
@@ -393,8 +428,10 @@ export function reminders(kit) {
     for (const p of s.players) if (p.haunt && !s.winner) add('mind.ghost', { name: p.name });
   }
   for (const p of s.players.filter((x) => x.promoted && x.alive)) add('mind.promoted', { name: p.name });
-  const bg = s.players.find((p) => p.role === 'bodyguard' && p.alive);
-  if (bg && s.bodyguardLast && byId(kit, s.bodyguardLast)?.alive) add('mind.guard', { name: byId(kit, s.bodyguardLast).name });
+  for (const g of s.players.filter((p) => p.role === 'bodyguard' && p.alive)) {
+    const last = byId(kit, s.guarded[g.id]);
+    if (last?.alive) add('mind.guard', { guard: g.name, name: last.name });
+  }
   for (const w of s.players.filter((p) => p.role === 'witch' && p.alive)) {
     if (!w.potions.heal && !w.potions.poison) add('mind.potionsNone', { name: w.name });
     else if (!w.potions.heal) add('mind.potionsPoison', { name: w.name });
@@ -409,5 +446,5 @@ export const sides = (kit) => {
   return { wolves, others: living(kit).length - wolves };
 };
 
-// Same people, same roles in the box, new game.
+// Same people, same cards in the deck, new game.
 export const nextGame = (kit) => ({ ...newKit(), names: kit.names, counts: kit.counts, reveal: kit.reveal });

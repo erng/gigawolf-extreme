@@ -27,7 +27,7 @@ The host can add up to 20 bots from the lobby (Bots row), or with `?bots=4` on t
 
 ## Moderator app
 
-`moderator/` is a second, separate page for playing in person with a human moderator and no phones for the players. The moderator holds one phone. It says what to read out and who to wake, takes down every pick and vote, works out who dies and who wins, and keeps the log. It needs no room and no connection to other phones.
+`moderator/` is a second, separate page for playing in person with a human moderator and no phones for the players. The moderator holds one phone. It says what to read out and who to wake, takes down every pick and vote, works out who dies and who wins, and keeps the log. It is built for real cards: on night 1 it learns who is who from who wakes up. It can also deal on the phone. It needs no room and no connection to other phones.
 
 Open `http://localhost:8080/moderator/`, or `/moderator/` under the live URL.
 

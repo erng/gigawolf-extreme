@@ -4,27 +4,28 @@ import { getLang, t, tr } from '../../js/i18n.js';
 import { ROLES } from '../../js/game/roles.js';
 
 export const EN = {
-  'title': 'Gigawolf Moderator', 'sub': 'For the person running the game. Players need no phones.',
+  'title': 'Gigawolf Moderator', 'sub': 'For running a game in person. Only you need a phone.',
   'aloud': 'Read aloud', 'quiet': 'Only you', 'mind': 'Keep in mind',
 
   'setup.players': 'Players ({n})', 'setup.hint': 'Go round the table in seating order. Paste a list with commas if you have one.',
   'setup.name': 'Add a name', 'setup.add': 'Add', 'setup.remove': 'Remove {name}',
-  'setup.roles': 'Roles', 'setup.auto': 'Use the suggested set', 'setup.fewer': 'Fewer: {role}', 'setup.more': 'More: {role}',
-  'setup.reveal': 'Say the role when someone dies', 'setup.villagers': 'Filled in for you',
-  'setup.how': 'Who gets which role?',
-  'setup.deal': 'Deal on this phone', 'setup.dealHint': 'Pass the phone round. Each player peeks at their role.',
-  'setup.roll': 'I have cards', 'setup.rollHint': 'Hand out your own cards. You call each role and tap who woke up.',
+  'setup.roles': 'Cards in the deck ({n})', 'setup.auto': 'Use the suggested set', 'setup.fewer': 'Fewer: {role}', 'setup.more': 'More: {role}',
+  'setup.reveal': 'Show the card when someone dies', 'setup.villagers': 'Filled in for you',
+
+  'setup.cards': 'Cards are dealt: start night 1', 'setup.cardsHint': 'Shuffle the deck above and give one to each player. You find out who is who as each role wakes up.',
+  'setup.deal': 'No cards? Deal on this phone', 'setup.dealHint': 'Pass the phone round. Each player peeks at their role.',
 
   'deal.pass': 'Pass the phone to {name}', 'deal.hold': '{name}: press and hold to see your role', 'deal.only': 'Make sure nobody else can see.',
   'deal.next': 'Hidden. Pass it on', 'deal.last': 'Hidden. Give it back', 'deal.count': '{a} of {b}',
   'deal.back': 'Phone back to the moderator', 'deal.backHint': 'The next screen shows every role.',
   'deal.start': "I'm the moderator", 'deal.again': 'Someone saw a card: deal again',
 
-  'roll.title': 'Roll call', 'roll.tap': 'Tap who woke up: {a} of {b}',
-  'roll.first': 'Everyone, close your eyes.', 'roll.next': 'Next', 'roll.back': 'Back', 'roll.done': 'Everyone else is a Villager. Start night 1',
+  'open.other': '{role}, open your eyes.',
+  'close.other': '{role}, close your eyes.',
 
-  'open.werewolf': 'Werewolves, open your eyes.', 'open.wolfcub': 'Wolf Cub, open your eyes.', 'open.other': '{role}, open your eyes.',
-  'close.werewolf': 'Werewolves, close your eyes.', 'close.other': '{role}, close your eyes.',
+  'meet.tap': 'Tap who woke up: {a} of {b}', 'meet.cub': 'Which one is the Wolf Cub?', 'meet.change': 'Change',
+  'meet.one': 'There are {of}. Do them one at a time: this is number {nth}.', 'meet.why': 'Nothing to do tonight. You just need to know who it is.',
+  'meet.unknown': 'Not known yet', 'meet.fix': 'To fix a role tonight, go Back to its step and tap Change.', 'meet.sides': 'You find out who is who as each role wakes up tonight.',
 
   'tab.now': 'Now', 'tab.players': 'Players', 'tab.log': 'Log',
   'top.night': 'Night {n}', 'top.day': 'Day {n}', 'top.over': 'Game over', 'top.alive': '{n} alive',
@@ -36,6 +37,7 @@ export const EN = {
   'night.wake': 'Wakes up: {names}', 'night.which': '{nth} of {of}. Tap {name} on the shoulder so only they wake.',
   'night.dead': 'They are dead. Say it anyway and wait a few seconds, so nobody can tell.',
   'wolves.first': 'Werewolves, open your eyes. Find each other, then point at someone to kill.',
+  'wolves.cub': 'Wolf Cub, raise your hand.',
   'wolves.open': 'Werewolves, open your eyes. Point at someone to kill.', 'wolves.close': 'Werewolves, close your eyes.',
   'wolves.sick': 'They are sick tonight, because they killed the Diseased Villager. Shake your head: no kill.',
   'wolves.two': 'The Wolf Cub died. Hold up two fingers: they kill two tonight.',
@@ -59,7 +61,7 @@ export const EN = {
 
   'mind.sick': 'The wolves killed the Diseased Villager: no kill next night.', 'mind.cub': 'The Wolf Cub died: two kills next night.',
   'mind.ghost': '{name} (Graveyard Voter) is dead but gets one hand in the next vote.',
-  'mind.promoted': '{name} took over as Seer.', 'mind.guard': '{name} was protected last night and cannot be again tonight.',
+  'mind.promoted': '{name} took over as Seer.', 'mind.guard': '{guard} (Bodyguard) can\'t pick {name} again tonight.',
   'mind.potionsNone': '{name} (Witch) has no potions left.', 'mind.potionsPoison': '{name} (Witch) only has poison left.', 'mind.potionsHeal': '{name} (Witch) only has heal left.',
   'mind.prince': '{name} is the Prince: survives the first vote against them.', 'mind.princeUsed': '{name} (Prince) has used their one escape.',
 
@@ -74,27 +76,28 @@ export const EN = {
 };
 
 export const TH = {
-  'title': 'Gigawolf Moderator', 'sub': 'สำหรับคนคุมเกม คนเล่นไม่ต้องใช้มือถือ',
+  'title': 'Gigawolf Moderator', 'sub': 'สำหรับคนคุมเกมที่เล่นกันต่อหน้า ใช้มือถือแค่เครื่องเดียว',
   'aloud': 'อ่านออกเสียง', 'quiet': 'รู้แค่เธอ', 'mind': 'อย่าลืม',
 
   'setup.players': 'ผู้เล่น ({n})', 'setup.hint': 'ใส่ชื่อวนตามที่นั่งรอบโต๊ะ มีรายชื่ออยู่แล้วก็วางได้เลย คั่นด้วยลูกน้ำ',
   'setup.name': 'ใส่ชื่อ', 'setup.add': 'เพิ่ม', 'setup.remove': 'เอา {name} ออก',
-  'setup.roles': 'บทบาท', 'setup.auto': 'ใช้ชุดแนะนำ', 'setup.fewer': 'ลด: {role}', 'setup.more': 'เพิ่ม: {role}',
-  'setup.reveal': 'บอกบทบาทตอนมีคนตาย', 'setup.villagers': 'เติมให้เอง',
-  'setup.how': 'ใครได้บทบาทอะไร?',
-  'setup.deal': 'แจกในเครื่องนี้', 'setup.dealHint': 'ส่งมือถือวนรอบโต๊ะ แต่ละคนแอบดูบทบาทตัวเอง',
-  'setup.roll': 'มีไพ่อยู่แล้ว', 'setup.rollHint': 'แจกไพ่ของเธอเอง แล้วแอปจะถามทีละบทบาทว่าใครลืมตา',
+  'setup.roles': 'ไพ่ในสำรับ ({n})', 'setup.auto': 'ใช้ชุดแนะนำ', 'setup.fewer': 'ลด: {role}', 'setup.more': 'เพิ่ม: {role}',
+  'setup.reveal': 'คนตายเปิดไพ่ให้ดู', 'setup.villagers': 'เติมให้เอง',
+
+  'setup.cards': 'แจกไพ่แล้ว เริ่มคืนที่ 1', 'setup.cardsHint': 'สับไพ่ตามข้างบนแล้วแจกคนละใบ เดี๋ยวก็รู้ว่าใครเป็นใครตอนแต่ละบทบาทลืมตา',
+  'setup.deal': 'ไม่มีไพ่? แจกในเครื่องนี้', 'setup.dealHint': 'ส่งมือถือวนรอบโต๊ะ แต่ละคนแอบดูบทบาทตัวเอง',
 
   'deal.pass': 'ส่งมือถือให้ {name}', 'deal.hold': '{name}: กดค้างไว้เพื่อดูบทบาท', 'deal.only': 'ระวังอย่าให้คนอื่นเห็นนะ',
   'deal.next': 'ซ่อนแล้ว ส่งต่อ', 'deal.last': 'ซ่อนแล้ว ส่งคืน', 'deal.count': '{a} จาก {b}',
   'deal.back': 'ส่งมือถือคืนคนคุมเกม', 'deal.backHint': 'หน้าถัดไปเห็นบทบาทของทุกคน',
   'deal.start': 'เราคือคนคุมเกม', 'deal.again': 'มีคนเห็นไพ่: แจกใหม่',
 
-  'roll.title': 'เรียกทีละบทบาท', 'roll.tap': 'แตะคนที่ลืมตาอยู่: {a} จาก {b}',
-  'roll.first': 'ทุกคนหลับตา', 'roll.next': 'ต่อไป', 'roll.back': 'ย้อนกลับ', 'roll.done': 'ที่เหลือเป็นชาวบ้าน เริ่มคืนที่ 1',
+  'open.other': '{role} ลืมตา',
+  'close.other': '{role} หลับตา',
 
-  'open.werewolf': 'หมาป่า ลืมตา', 'open.wolfcub': 'ลูกหมาป่า ลืมตา', 'open.other': '{role} ลืมตา',
-  'close.werewolf': 'หมาป่า หลับตา', 'close.other': '{role} หลับตา',
+  'meet.tap': 'แตะคนที่ลืมตา: {a} จาก {b}', 'meet.cub': 'คนไหนคือลูกหมาป่า?', 'meet.change': 'เปลี่ยน',
+  'meet.one': 'มี {of} คน ทำทีละคน คนนี้คือคนที่ {nth}', 'meet.why': 'คืนนี้ไม่ต้องทำอะไร แค่ให้รู้ว่าเป็นใคร',
+  'meet.unknown': 'ยังไม่รู้', 'meet.fix': 'ถ้าจะแก้บทบาทคืนนี้ กดย้อนกลับไปที่บทบาทนั้นแล้วแตะเปลี่ยน', 'meet.sides': 'เดี๋ยวก็รู้ว่าใครเป็นใคร ตอนแต่ละบทบาทลืมตาคืนนี้',
 
   'tab.now': 'ตอนนี้', 'tab.players': 'ผู้เล่น', 'tab.log': 'บันทึก',
   'top.night': 'คืนที่ {n}', 'top.day': 'วันที่ {n}', 'top.over': 'จบเกม', 'top.alive': 'รอด {n} คน',
@@ -106,6 +109,7 @@ export const TH = {
   'night.wake': 'คนที่ตื่น: {names}', 'night.which': 'คนที่ {nth} จาก {of} แตะไหล่ {name} ให้ตื่นคนเดียว',
   'night.dead': 'ตายไปแล้ว แต่พูดตามปกติแล้วรอสักพัก คนอื่นจะได้ไม่รู้',
   'wolves.first': 'หมาป่า ลืมตา มองหาพวกเดียวกัน แล้วชี้คนที่จะงับ',
+  'wolves.cub': 'ลูกหมาป่า ยกมือ',
   'wolves.open': 'หมาป่า ลืมตา ชี้คนที่จะงับ', 'wolves.close': 'หมาป่า หลับตา',
   'wolves.sick': 'คืนนี้ฝูงป่วย เพราะงับชาวบ้านป่วยไป ส่ายหน้าบอกว่างับใครไม่ได้',
   'wolves.two': 'ลูกหมาป่าตายแล้ว ชูสองนิ้ว คืนนี้งับได้สองคน',
@@ -129,7 +133,7 @@ export const TH = {
 
   'mind.sick': 'หมาป่างับชาวบ้านป่วยไป คืนหน้างับใครไม่ได้', 'mind.cub': 'ลูกหมาป่าตายแล้ว คืนหน้างับได้สองคน',
   'mind.ghost': '{name} (ผีโหวต) ตายแล้ว แต่ยกมือได้หนึ่งครั้งในโหวตรอบหน้า',
-  'mind.promoted': '{name} รับช่วงเป็นหมอดูแล้ว', 'mind.guard': '{name} เพิ่งโดนปกป้องเมื่อคืน คืนนี้เลือกซ้ำไม่ได้',
+  'mind.promoted': '{name} รับช่วงเป็นหมอดูแล้ว', 'mind.guard': '{guard} (บอดี้การ์ด) เลือก {name} ซ้ำคืนนี้ไม่ได้',
   'mind.potionsNone': '{name} (แม่มด) ยาหมดแล้ว', 'mind.potionsPoison': '{name} (แม่มด) เหลือแค่ยาพิษ', 'mind.potionsHeal': '{name} (แม่มด) เหลือแค่ยาชุบชีวิต',
   'mind.prince': '{name} คือเจ้าชาย รอดโหวตครั้งแรก', 'mind.princeUsed': '{name} (เจ้าชาย) ใช้สิทธิ์รอดไปแล้ว',
 

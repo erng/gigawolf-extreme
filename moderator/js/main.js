@@ -15,7 +15,7 @@ const h = (tag, attrs, ...kids) => el(tag, attrs, kids.flat(Infinity)); // scree
 const KEY = 'gigawolf.moderator';
 const { PHASE } = G;
 let kit = storage.get(KEY);
-if (kit?.v !== 1) kit = G.newKit();
+if (kit?.v !== 2) kit = G.newKit();
 // Only for this screen, never saved.
 const ui = { tab: 'now', covered: kit.screen === 'play', holding: false, peeked: false, sheet: null, target: null, quitAsk: false, copied: false, mind: false };
 
@@ -41,8 +41,8 @@ function say(text) {
 
 function draw() {
   const focused = document.activeElement?.id;
-  const screens = { setup: setupScreen, deal: dealScreen, roll: rollScreen, play: playScreen };
-  app.className = kit.screen === 'play' || kit.screen === 'roll' ? '' : 'plain';
+  const screens = { setup: setupScreen, deal: dealScreen, play: playScreen };
+  app.className = kit.screen === 'play' ? '' : 'plain';
   app.replaceChildren(screens[kit.screen]());
   over.replaceChildren(...[ui.sheet && kit.screen === 'play' && sheet(ui.sheet), ui.covered && kit.screen === 'play' && cover()].filter(Boolean));
   app.inert = !!over.firstChild;
@@ -66,7 +66,7 @@ const roleIcon = (p) => roleSprite(p.role, { scale: 2 });
 function grid(ids, chosen, onPick) {
   const night = kit.game.phase === PHASE.NIGHT;
   return h('div', { class: 'grid' }, kit.game.players.filter((p) => ids.includes(p.id)).map((p) => h('button', { type: 'button', class: 'pickbtn', id: `pick-${p.id}`,
-    'aria-pressed': String(chosen.includes(p.id)), onClick: () => onPick(p.id) }, night && roleIcon(p), h('span', null, p.name))));
+    'aria-pressed': String(chosen.includes(p.id)), onClick: () => onPick(p.id) }, night && G.knownRole(kit, p.id) && roleIcon(p), h('span', null, p.name))));
 }
 // above: what has to stay in view next to the button, such as the closing line, however long the list is.
 const dock = (acts, { tabs = true, above = null } = {}) => h('div', { class: 'dock' }, h('div', null, above, acts?.length ? h('div', { class: 'acts' }, acts) : null, tabs && tabBar()));
@@ -105,15 +105,14 @@ function setupScreen() {
     n === 0 ? h('p', { class: 'sub', style: 'text-align:left' }, m('setup.hint'))
       : h('ul', { class: 'names' }, kit.names.map((name, i) => h('li', null, h('button', { type: 'button', 'aria-label': m('setup.remove', { name }), onClick: () => set(G.removeName(kit, i)) }, name)))),
     n >= 5 && [
-      h('h2', null, m('setup.roles')),
+      h('h2', null, m('setup.roles', { n })),
       h('div', { class: 'card' }, COUNT_KEYS.map((k) => countRow(k, c[k])),
         kit.counts && h('button', { type: 'button', class: 'linkbtn', onClick: () => set({ ...kit, counts: null }) }, m('setup.auto'))),
       h('label', { class: 'row toggle' }, h('span', null, m('setup.reveal')),
         h('input', { type: 'checkbox', role: 'switch', id: 'reveal', checked: kit.reveal || null, onChange: (e) => set({ ...kit, reveal: e.target.checked }) })),
     ],
     !v.ok && n > 0 && h('p', { class: 'errors', role: 'alert' }, v.errors.filter((_, i) => n >= 5 || i === v.errors.findIndex((x) => x.startsWith('Need at least'))).map(tr).join(' ')),
-    n >= 5 && h('h2', null, m('setup.how')),
-    n >= 5 && [['deal', G.startDeal, 'primary'], ['roll', G.startRoll, '']].map(([k, fn, cls]) => h('button', { type: 'button', class: `btn choice ${cls}`, id: `go-${k}`, disabled: !v.ok, onClick: () => go(fn) },
+    n >= 5 && [['cards', G.startCards, 'primary'], ['deal', G.startDeal, '']].map(([k, fn, cls]) => h('button', { type: 'button', class: `btn choice ${cls}`, id: `go-${k}`, disabled: !v.ok, onClick: () => go(fn) },
       h('span', null, m(`setup.${k}`)), h('small', null, m(`setup.${k}Hint`)))),
     h('p', { class: 'ver' }, `v${APP_VERSION}`));
 }
@@ -124,7 +123,7 @@ function countRow(key, value) {
   return h('div', { class: 'row' }, left, h('div', { class: 'stepper' },
     btn('−', () => set(G.setCount(kit, key, value - 1)), 'small', { id: `less-${key}`, 'aria-label': m('setup.fewer', { role }), disabled: value <= 0 }),
     h('span', { class: 'num' }, value),
-    btn('+', () => set(G.setCount(kit, key, value + 1)), 'small', { id: `more-${key}`, 'aria-label': m('setup.more', { role }), disabled: value >= G.maxCount(key) })));
+    btn('+', () => set(G.setCount(kit, key, value + 1)), 'small', { id: `more-${key}`, 'aria-label': m('setup.more', { role }), disabled: value >= 15 })));
 }
 
 // ---------- deal: the phone goes round the table ----------
@@ -153,26 +152,6 @@ function dealScreen() {
 let dealHold = null;
 for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => dealHold?.(false));
 
-// ---------- roll call ----------
-function openLine(role) { return role === 'werewolf' || role === 'wolfcub' ? m(`open.${role}`) : m('open.other', { role: ROLE_LABEL[role] }); }
-const closeLine = (role) => (role === 'werewolf' ? m('close.werewolf') : m('close.other', { role: ROLE_LABEL[role] }));
-
-function rollScreen() {
-  const keys = G.rollKeys(kit); const key = keys[kit.roll.at]; const role = COUNT_ROLES[key];
-  const need = G.countsOf(kit)[key]; const have = kit.roll.picks[key] ?? [];
-  const last = kit.roll.at === keys.length - 1;
-  return h('main', { class: 'screen' },
-    h('header', { class: 'top' }, h('h1', null, m('roll.title'), h('small', null, m('deal.count', { a: kit.roll.at + 1, b: keys.length })))),
-    aloud([kit.roll.at === 0 && m('roll.first'), openLine(role)].filter(Boolean)),
-    quiet(h('div', { class: 'who' }, roleSprite(role, { scale: 2 }), h('span', null, m('roll.tap', { a: have.length, b: need })))),
-    h('div', { class: 'grid' }, kit.names.map((name, i) => {
-      const owner = G.rollOwner(kit, i); const other = owner && owner !== key;
-      return h('button', { type: 'button', class: 'pickbtn', id: `pick-${i}`, 'aria-pressed': String(owner === key), disabled: other || null, onClick: () => set(G.rollToggle(kit, i)) },
-        owner && roleSprite(COUNT_ROLES[owner], { scale: 2 }), h('span', null, name));
-    })),
-    dock([btn(m('roll.back'), () => move(G.rollStep(kit, -1))), btn(m(last ? 'roll.done' : 'roll.next'), () => move(G.rollStep(kit, 1)), 'primary', { id: 'next', disabled: !G.rollDone(kit) })], { tabs: false, above: aloud([closeLine(role)], { closing: true }) }));
-}
-
 // ---------- play ----------
 function playScreen() {
   const s = kit.game; const night = s.phase === PHASE.NIGHT;
@@ -189,37 +168,46 @@ function playScreen() {
 
 function nightNow() {
   const step = G.stepNow(kit); const s = kit.game; const d = kit.draft;
-  const back = btn(m('night.back'), () => move(G.moveStep(kit, -1)), '', { id: 'back', disabled: d.step === 0 });
+  const met = G.meeting(kit); // real cards, first night: who is who comes from the taps
+  const back = d.step === 0 && met ? btn(m('night.back'), () => move(G.nextGame(kit)), '', { id: 'back' })
+    : btn(m('night.back'), () => move(G.moveStep(kit, -1)), '', { id: 'back', disabled: d.step === 0 });
   // Moving on with nothing entered is allowed, but it should not look like the thing to do.
   const next = (label, plain = false) => btn(label, () => move(G.moveStep(kit, 1)), plain ? 'grow' : 'primary', { id: 'next' });
   const pick = (v) => set(G.pickNight(kit, step, v));
 
-  if (step.kind === 'sleep') return [[aloud([m('night.sleep')]), quiet(h('p', null, m('night.sleepHint'))), mind()], [next(m('night.begin'))]];
+  if (step.kind === 'sleep') return [[aloud([m('night.sleep')]), quiet(h('p', null, m('night.sleepHint'))), mind()], [met && back, next(m('night.begin'))].filter(Boolean)];
   if (step.kind === 'dawn') return dawnCheck(back);
 
-  const closing = aloud([m(`${step.kind}.close`)], { closing: true });
+  const role = step.kind === 'wolves' ? 'werewolf' : step.role;
+  const label = { role: ROLE_LABEL[role] };
+  const closing = aloud([step.kind === 'meet' ? m('close.other', label) : m(`${step.kind}.close`)], { closing: true });
+  const opening = step.kind === 'meet' ? [m('open.other', label)]
+    : step.kind === 'wolves' ? [m(s.round === 1 ? 'wolves.first' : 'wolves.open'), met && step.cubs > 0 && m('wolves.cub')].filter(Boolean) : [m(`${step.kind}.open`)];
+  if (!G.metAll(kit, step)) return [[aloud(opening), whoWoke(step, role)], [back, btn(m('night.next'), () => {}, 'primary', { id: 'next', disabled: true })], closing];
+  const change = met && h('button', { type: 'button', class: 'linkbtn change', id: 'change', onClick: () => set(G.meetAgain(kit, step), { top: true }) }, m('meet.change'));
+  if (step.kind === 'meet') return [[aloud(opening), quiet(h('div', { class: 'who' }, roleSprite(role, { scale: 2 }), h('span', null, m('night.wake', { names: names(G.metIds(kit, step)) })), change), h('p', null, m('meet.why')))], [back, next(m('night.next'))], closing];
   if (step.kind === 'wolves') {
     const pack = G.living(kit).filter((p) => ROLES[p.role].team === 'wolves');
     const kills = G.killsAllowed(kit);
     return [[
-      aloud([m(s.round === 1 ? 'wolves.first' : 'wolves.open')]),
-      quiet(h('div', { class: 'who' }, roleSprite('werewolf', { scale: 2 }), h('span', null, m('night.wake', { names: pack.map((p) => p.name).join(', ') }))),
+      aloud(opening),
+      quiet(h('div', { class: 'who' }, roleSprite('werewolf', { scale: 2 }), h('span', null, m('night.wake', { names: pack.map((p) => p.name).join(', ') })), change),
         kills === 0 && h('p', null, m('wolves.sick')), kills === 2 && h('p', null, m('wolves.two'))),
       kills > 0 && grid(G.targetsFor(kit, step), d.wolves, pick),
     ], [back, kills > 0 && !d.wolves.length ? next(m('night.nobody'), true) : next(m('night.next'))], closing];
   }
 
   const p = step.actorId && G.byId(kit, step.actorId);
-  const head = [aloud([m(`${step.kind}.open`)])];
+  const head = aloud(opening);
   if (!p) return [[head, quiet(h('div', { class: 'who' }, roleSprite(step.role, { scale: 2 }), h('span', null, m('night.dead'))))], [back, next(m('night.next'))], closing];
   const mine = d.picks[p.id];
   const targets = G.targetsFor(kit, step);
-  const wakes = [h('div', { class: 'who' }, roleIcon(p), h('span', null, m('night.wake', { names: p.name }))),
-    step.of > 1 && h('p', null, m('night.which', { nth: step.n, of: step.of, name: p.name }))];
+  const wakes = [h('div', { class: 'who' }, roleIcon(p), h('span', null, m('night.wake', { names: p.name })), change),
+    step.of > 1 && h('p', null, m(met ? 'meet.one' : 'night.which', { nth: step.n, of: step.of, name: p.name }))];
   const go = mine ? next(m('night.next')) : next(m(step.kind === 'witch' ? 'witch.pass' : 'night.nobody'), true);
 
   if (step.kind === 'bodyguard') {
-    const no = s.bodyguardLast && G.byId(kit, s.bodyguardLast);
+    const no = G.byId(kit, s.guarded[p.id]);
     return [[head, quiet(wakes, no?.alive && h('p', null, m('bodyguard.last', { name: no.name }))), grid(targets, [mine], pick)], [back, go], closing];
   }
   if (step.kind === 'seer') {
@@ -234,6 +222,22 @@ function nightNow() {
     p.potions.heal ? d.wolves.map((id) => h('button', { type: 'button', class: 'pickbtn wide', id: `heal-${id}`, 'aria-pressed': String(mine === `heal:${id}`), onClick: () => pick(`heal:${id}`) }, h('span', null, m('witch.heal', { name: nameOf(id) }))))
       : h('p', { class: 'sub', style: 'text-align:left' }, m('witch.healUsed')),
     p.potions.poison ? [h('h2', null, m('witch.poison')), grid(targets, [poisoned], (id) => pick(`poison:${id}`))] : h('p', { class: 'sub', style: 'text-align:left' }, m('witch.poisonUsed'))], [back, go], closing];
+}
+
+// Night 1 with real cards: tap who opened their eyes. The last tap moves straight on to who they point at.
+function whoWoke(step, role) {
+  const have = G.metIds(kit, step);
+  const tapped = (next) => set(next, { top: G.metAll(next, step) });
+  if (step.cubs && have.length === step.need) { // the pack is known, the cub in it is not
+    return [quiet(h('div', { class: 'who' }, roleSprite('wolfcub', { scale: 2 }), h('span', null, m('meet.cub')))), grid(have, G.cubIds(kit), (id) => tapped(G.meetCub(kit, id)))];
+  }
+  return [quiet(h('div', { class: 'who' }, roleSprite(role, { scale: 2 }), h('span', null, m('meet.tap', { a: have.length, b: step.need }))),
+    step.of > 1 && h('p', null, m('meet.one', { nth: step.n, of: step.of }))),
+  h('div', { class: 'grid' }, kit.game.players.map((p) => {
+    const at = G.metAt(kit, p.id);
+    return h('button', { type: 'button', class: 'pickbtn', id: `pick-${p.id}`, 'aria-pressed': String(at === step.key), disabled: (at && at !== step.key) || null, onClick: () => tapped(G.meetToggle(kit, step, p.id)) },
+      at && roleIcon(p), h('span', null, p.name));
+  }))];
 }
 
 // The last look before the picks count: everything entered, anything missing in amber, and who dies.
@@ -308,18 +312,19 @@ async function copyStory() {
 function board(tappable = true) {
   return h('ul', { class: 'players board' }, kit.game.players.map((p) => {
     const d = kit.deaths[p.id];
-    const bits = [ROLE_LABEL[p.role], !p.alive && d && `${m(`players.${d.kind}`, { n: d.round })}, ${m(`how.${d.how}`)}`].filter(Boolean).join(' · ');
+    const known = G.knownRole(kit, p.id);
+    const bits = [known ? ROLE_LABEL[p.role] : m('meet.unknown'), !p.alive && d && `${m(`players.${d.kind}`, { n: d.round })}, ${m(`how.${d.how}`)}`].filter(Boolean).join(' · ');
     return h('li', null, h(tappable ? 'button' : 'div', { type: tappable ? 'button' : null, id: tappable ? `row-${p.id}` : null, class: `player${p.alive ? '' : ' dead'}`, onClick: tappable ? () => { ui.sheet = p.id; draw(); } : null },
-      roleIcon(p), h('span', { class: 'pname' }, h('b', null, p.name), h('i', null, bits), kit.notes[p.id] && h('i', null, kit.notes[p.id]))));
+      known && roleIcon(p), h('span', { class: 'pname' }, h('b', null, p.name), h('i', null, bits), kit.notes[p.id] && h('i', null, kit.notes[p.id]))));
   }));
 }
 function playersTab() {
   const { wolves, others } = G.sides(kit);
-  return [h('p', { class: 'sub', style: 'text-align:left' }, m('players.sides', { w: wolves, o: others }), ' ', m('players.tap')), mind(), board()];
+  return [h('p', { class: 'sub', style: 'text-align:left' }, G.meeting(kit) ? m('meet.sides') : [m('players.sides', { w: wolves, o: others }), ' ', m('players.tap')]), mind(), board()];
 }
 
 function sheet(id) {
-  const p = G.byId(kit, id); const ok = G.canCorrect(kit); const running = kit.game.phase !== PHASE.GAMEOVER;
+  const p = G.byId(kit, id); const ok = G.canCorrect(kit); const running = kit.game.phase !== PHASE.GAMEOVER && !G.meeting(kit);
   const close = () => { ui.sheet = null; draw(); };
   const fix = (next) => { ui.sheet = null; set(next); };
   return h('div', null, h('div', { class: 'sheet-backdrop', onClick: close }),
@@ -327,6 +332,7 @@ function sheet(id) {
       h('h3', null, p.name),
       h('label', null, m('sheet.note'), h('textarea', { id: 'note', placeholder: m('sheet.notePlace'), maxlength: '200',
         onInput: (e) => { kit = { ...kit, notes: { ...kit.notes, [id]: e.target.value } }; storage.set(KEY, kit); } }, kit.notes[id] ?? '')),
+      G.meeting(kit) && h('p', { class: 'sub' }, m('meet.fix')),
       running && !ok && h('p', { class: 'sub' }, m('sheet.locked')),
       ok && p.alive && h('details', null, h('summary', { class: 'btn', style: 'display:block' }, m('sheet.role')),
         h('div', { class: 'grid', style: 'margin-top:8px' }, Object.keys(ROLES).filter((r) => r !== p.role).map((r) => h('button', { type: 'button', class: 'pickbtn', id: `role-${r}`, onClick: () => fix(G.changeRole(kit, id, r)) }, roleSprite(r, { scale: 2 }), h('span', null, ROLE_LABEL[r]))))),

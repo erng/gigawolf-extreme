@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reduce, PHASE, nightTargets } from '../js/game/engine.js';
+import { viewFor } from '../js/game/views.js';
 import { presetFor, validate, roleList, randomCounts } from '../js/game/setup.js';
 import { createRng } from '../js/util/rng.js';
 import { lobby, game, act, submitNight, resolveNight, everyoneVotes, T0 } from './helpers.js';
@@ -155,7 +156,22 @@ test('bodyguard restriction resets after a skipped night', () => {
   act(g, { kind: 'nextPhase', by: 'p0' });
   resolveNight(g); // night 2: bodyguard skips
   assert.equal(g.s.phase, PHASE.DAY);
-  assert.equal(g.s.bodyguardLast, null);
+  assert.deepEqual(g.s.guarded, {});
+});
+
+test('two bodyguards both protect, and each only avoids their own last pick', () => {
+  const g = game(['werewolf', 'bodyguard', 'bodyguard', 'seer', 'villager', 'villager', 'villager']);
+  submitNight(g, { p0: 'p5', p1: 'p4', p2: 'p5', p3: 'p0' }); // the second one guards the victim
+  resolveNight(g);
+  assert.equal(g.s.players.find((p) => p.id === 'p5').alive, true);
+  assert.deepEqual(g.s.history.filter((e) => / protected /.test(e.text)).map((e) => e.text), ['Player1 (Bodyguard) protected Player4 (Villager).', 'Player2 (Bodyguard) protected Player5 (Villager).']);
+  act(g, { kind: 'startVote', by: 'p0' });
+  everyoneVotes(g, {});
+  act(g, { kind: 'nextPhase', by: 'p0' });
+  assert.equal(viewFor(g.s, 'p1').prompt.blockedId, 'p4');
+  assert.equal(viewFor(g.s, 'p2').prompt.blockedId, 'p5');
+  assert.equal(act(g, { kind: 'nightPick', by: 'p2', targetId: 'p5' }).error.code, 'badTarget');
+  assert.equal(act(g, { kind: 'nightPick', by: 'p1', targetId: 'p5' }).error, undefined);
 });
 
 test('bodyguard self-protect is on by default and can be disabled', () => {
