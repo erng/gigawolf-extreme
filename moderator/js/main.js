@@ -10,14 +10,15 @@ import { COUNT_KEYS, COUNT_ROLES } from '../../js/game/setup.js';
 import { ROLES } from '../../js/game/roles.js';
 import * as G from './game.js';
 import { m, line } from './strings.js';
+import { TALES, tale, publicTale } from './story.js';
 
 const h = (tag, attrs, ...kids) => el(tag, attrs, kids.flat(Infinity)); // screens nest lists of parts
 const KEY = 'gigawolf.moderator';
 const { PHASE } = G;
 let kit = storage.get(KEY);
-if (kit?.v !== 2) kit = G.newKit();
+if (kit?.v !== 3) kit = G.newKit();
 // Only for this screen, never saved.
-const ui = { tab: 'now', covered: kit.screen === 'play', holding: false, peeked: false, sheet: null, target: null, quitAsk: false, copied: false, mind: false };
+const ui = { tab: 'now', covered: kit.screen === 'play', holding: false, peeked: false, sheet: null, target: null, quitAsk: false, copied: false, open: {} };
 
 const app = document.getElementById('app');
 const over = document.getElementById('over');
@@ -33,7 +34,7 @@ function set(next, { top = false } = {}) {
   draw();
   if (top && !error) scrollTo(0, 0);
 }
-const move = (next) => { ui.target = null; ui.mind = false; set(next, { top: true }); };
+const move = (next) => { ui.target = null; ui.open = {}; set(next, { top: true }); };
 function say(text) {
   toast.textContent = text; toast.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 4000);
@@ -55,8 +56,10 @@ function draw() {
 
 // ---------- small parts ----------
 const btn = (label, onClick, cls = '', attrs = {}) => h('button', { type: 'button', class: `btn ${cls}`, onClick, ...attrs }, label);
-const aloud = (texts, { closing = false, said = 0 } = {}) => h('section', { class: `aloud${closing ? ' closing' : ''}`, 'aria-label': m('aloud') },
-  h('span', { class: 'label' }, m('aloud')), texts.map((x, i) => h('p', { class: i < said ? 'said' : null }, x)));
+// Texts are strings, or [text, class] for one that needs its own look. Jokes can be asked for again.
+const aloud = (texts, { closing = false, jokes = false, cls = '' } = {}) => h('section', { class: `aloud${closing ? ' closing' : ''} ${cls}`, 'aria-label': m('aloud') },
+  h('div', { class: 'label' }, h('span', null, m('aloud')), jokes && kit.funny && h('button', { type: 'button', class: 'again', id: 'again', onClick: () => set({ ...kit, retell: kit.retell + 1 }) }, m('tale.again'))),
+  texts.filter(Boolean).map((x) => (Array.isArray(x) ? h('p', { class: x[1] }, x[0]) : h('p', null, x))));
 const quiet = (...kids) => h('section', { class: 'quiet' }, h('span', { class: 'label' }, m('quiet')), kids);
 const nameOf = (id) => G.byId(kit, id).name;
 const names = (ids) => ids.map(nameOf).join(', ');
@@ -75,13 +78,54 @@ function tabBar() {
   return h('div', { class: 'tabs', role: 'tablist' }, ['now', 'players', 'log'].map((k) => h('button', { type: 'button', role: 'tab', id: `tab-${k}`,
     'aria-selected': String(ui.tab === k), onClick: () => { ui.tab = k; draw(); scrollTo(0, 0); } }, m(`tab.${k}`))));
 }
-// In the day the reminders stay folded, because they name roles.
-function mind() {
-  const list = G.reminders(kit);
-  if (!list.length) return null;
-  const items = h('ul', null, list.map((r) => h('li', null, m(r.key, r.vars))));
-  if (kit.game.phase === PHASE.NIGHT || ui.tab === 'players') return h('section', { class: 'quiet' }, h('span', { class: 'label' }, m('mind')), items);
-  return h('details', { class: 'quiet', open: ui.mind || null, onToggle: (e) => { ui.mind = e.currentTarget.open; } }, h('summary', { id: 'mind' }, `${m('mind')} (${list.length})`), items);
+// Anything that names roles stays folded in the day.
+function secret(id, title, items) {
+  if (!items.length) return null;
+  const list = h('ul', null, items.map((x) => h('li', null, x)));
+  if (kit.game.phase === PHASE.NIGHT || ui.tab === 'players') return h('section', { class: 'quiet' }, h('span', { class: 'label' }, title), list);
+  return h('details', { class: 'quiet', open: ui.open[id] || null, onToggle: (e) => { ui.open[id] = e.currentTarget.open; } }, h('summary', { id }, title), list);
+}
+const mind = () => { const list = G.reminders(kit); return secret('mind', `${m('mind')} (${list.length})`, list.map((r) => m(r.key, r.vars))); };
+
+// ---------- who did what ----------
+const listed = (ids) => ids.map(nameOf).reduce((a, b, i, all) => (i === 0 ? b : i === all.length - 1 ? m('and', { a, b }) : `${a}, ${b}`), '');
+// The role someone acted as, from the deed itself, because an Apprentice may be the Seer by now.
+const ACTED = { protect: 'bodyguard', guardSaved: 'bodyguard', check: 'seer', attack: 'werewolf', sick: 'werewolf', heal: 'witch', poison: 'witch', pass: 'witch', shot: 'hunter', bow: 'hunter' };
+const actedAs = (key) => ACTED[Object.keys(ACTED).find((k) => key.startsWith(k))] ?? null;
+function fact(d) {
+  const role = actedAs(d.key);
+  const label = role === 'werewolf' ? m('dawn.wolves') : role && ROLE_LABEL[role];
+  return m(`did.${d.key}`, { a: d.by.length ? `${listed(d.by)} (${label})` : '', b: d.to ? nameOf(d.to) : '' });
+}
+
+// The public news, each new line with its joke first and the plain words after it in bold. Lines that were
+// already read out are dimmed.
+const COUNTED = { night: 'died', vote: 'voted', tie: 'spared', shot: 'shot' };
+function news() {
+  const seen = {};
+  return kit.game.lines.flatMap((text, i) => {
+    if (i < kit.said) return [[line(text), 'said']];
+    const kind = Object.keys(COUNTED).find((k) => new RegExp({ night: ' was killed in the night', vote: ' was eliminated by vote', tie: '^Nobody was eliminated', shot: ' shot ' }[k]).test(text));
+    seen[kind] = (seen[kind] ?? -1) + 1;
+    const n = kind ? kit.deeds.filter((d) => d.key === COUNTED[kind]).length + seen[kind] : kit.game.round;
+    const joke = kit.funny && publicTale(text, { seed: kit.seed, n: n + kit.retell });
+    return joke ? [joke, [line(text), 'fact']] : [line(text)];
+  });
+}
+const joke = (kind, n) => kit.funny && tale(kind, {}, { seed: kit.seed, n: n + kit.retell });
+
+// The end of the game: the whole story with nothing held back, by night and day.
+function trueStory() {
+  const out = new Map(); const seen = {};
+  for (const d of kit.deeds) {
+    if (/None$|^pass$/.test(d.key) && !TALES.en[d.key]) continue; // nothing happened
+    const title = m(`players.${d.kind}`, { n: d.round });
+    if (!out.has(title)) out.set(title, []);
+    seen[d.key] = (seen[d.key] ?? -1) + 1;
+    const text = kit.funny && TALES.en[d.key] ? tale(d.key, { a: listed(d.by), b: d.to ? nameOf(d.to) : '' }, { seed: kit.seed, n: seen[d.key] + kit.retell }) : fact(d);
+    out.get(title).push([text, actedAs(d.key), fact(d)]);
+  }
+  return [...out];
 }
 
 // ---------- setup ----------
@@ -110,6 +154,8 @@ function setupScreen() {
         kit.counts && h('button', { type: 'button', class: 'linkbtn', onClick: () => set({ ...kit, counts: null }) }, m('setup.auto'))),
       h('label', { class: 'row toggle' }, h('span', null, m('setup.reveal')),
         h('input', { type: 'checkbox', role: 'switch', id: 'reveal', checked: kit.reveal || null, onChange: (e) => set({ ...kit, reveal: e.target.checked }) })),
+      h('label', { class: 'row toggle' }, h('span', null, m('setup.funny')),
+        h('input', { type: 'checkbox', role: 'switch', id: 'funny', checked: kit.funny || null, onChange: (e) => set({ ...kit, funny: e.target.checked }) })),
     ],
     !v.ok && n > 0 && h('p', { class: 'errors', role: 'alert' }, v.errors.filter((_, i) => n >= 5 || i === v.errors.findIndex((x) => x.startsWith('Need at least'))).map(tr).join(' ')),
     n >= 5 && [['cards', G.startCards, 'primary'], ['deal', G.startDeal, '']].map(([k, fn, cls]) => h('button', { type: 'button', class: `btn choice ${cls}`, id: `go-${k}`, disabled: !v.ok, onClick: () => go(fn) },
@@ -163,47 +209,48 @@ function playScreen() {
       night && h('button', { type: 'button', class: 'chip', id: 'music', 'aria-pressed': String(!!storage.get(`${KEY}.music`)), onClick: () => { storage.set(`${KEY}.music`, !storage.get(`${KEY}.music`)); draw(); } }, m('top.music')),
       h('button', { type: 'button', class: 'chip', id: 'undo', disabled: !G.canUndo(kit), onClick: () => { ui.tab = 'now'; move(G.undo(kit)); } }, m('top.undo')),
       h('button', { type: 'button', class: 'chip', id: 'hide', onClick: () => { ui.covered = true; draw(); } }, m('top.hide'))),
-    body, dock(acts, { above }));
+    night && ui.tab === 'now' && parts(), body, dock(acts, { above }));
+}
+
+// The first night with real cards has two parts, and this says which one it is.
+function parts() {
+  const part = G.nightPart(kit);
+  return part && h('ol', { class: 'parts', 'aria-label': m('part.now', { n: part }) }, [1, 2].map((n) => h('li', { class: n === part ? 'on' : n < part ? 'done' : null, 'aria-current': n === part ? 'step' : null }, h('b', null, n), m(`part.${n}`))));
 }
 
 function nightNow() {
   const step = G.stepNow(kit); const s = kit.game; const d = kit.draft;
-  const met = G.meeting(kit); // real cards, first night: who is who comes from the taps
+  const met = G.meeting(kit); // real cards, first night
   const back = d.step === 0 && met ? btn(m('night.back'), () => move(G.nextGame(kit)), '', { id: 'back' })
     : btn(m('night.back'), () => move(G.moveStep(kit, -1)), '', { id: 'back', disabled: d.step === 0 });
   // Moving on with nothing entered is allowed, but it should not look like the thing to do.
   const next = (label, plain = false) => btn(label, () => move(G.moveStep(kit, 1)), plain ? 'grow' : 'primary', { id: 'next' });
   const pick = (v) => set(G.pickNight(kit, step, v));
 
-  if (step.kind === 'sleep') return [[aloud([m('night.sleep')]), quiet(h('p', null, m('night.sleepHint'))), mind()], [met && back, next(m('night.begin'))].filter(Boolean)];
+  if (step.kind === 'sleep') return [[aloud([joke('nightfall', s.round), [m('night.sleep'), kit.funny ? 'fact' : null]], { jokes: true }), quiet(h('p', null, m('night.sleepHint'))), mind()], [met && back, next(m('night.begin'))].filter(Boolean)];
+  if (step.kind === 'who') return whoNow(step, back);
+  if (step.kind === 'roster') return rosterNow(back);
   if (step.kind === 'dawn') return dawnCheck(back);
 
-  const role = step.kind === 'wolves' ? 'werewolf' : step.role;
-  const label = { role: ROLE_LABEL[role] };
-  const closing = aloud([step.kind === 'meet' ? m('close.other', label) : m(`${step.kind}.close`)], { closing: true });
-  const opening = step.kind === 'meet' ? [m('open.other', label)]
-    : step.kind === 'wolves' ? [m(s.round === 1 ? 'wolves.first' : 'wolves.open'), met && step.cubs > 0 && m('wolves.cub')].filter(Boolean) : [m(`${step.kind}.open`)];
-  if (!G.metAll(kit, step)) return [[aloud(opening), whoWoke(step, role)], [back, btn(m('night.next'), () => {}, 'primary', { id: 'next', disabled: true })], closing];
-  const change = met && h('button', { type: 'button', class: 'linkbtn change', id: 'change', onClick: () => set(G.meetAgain(kit, step), { top: true }) }, m('meet.change'));
-  if (step.kind === 'meet') return [[aloud(opening), quiet(h('div', { class: 'who' }, roleSprite(role, { scale: 2 }), h('span', null, m('night.wake', { names: names(G.metIds(kit, step)) })), change), h('p', null, m('meet.why')))], [back, next(m('night.next'))], closing];
+  const closing = aloud([m(`${step.kind}.close`)], { closing: true });
   if (step.kind === 'wolves') {
     const pack = G.living(kit).filter((p) => ROLES[p.role].team === 'wolves');
     const kills = G.killsAllowed(kit);
     return [[
-      aloud(opening),
-      quiet(h('div', { class: 'who' }, roleSprite('werewolf', { scale: 2 }), h('span', null, m('night.wake', { names: pack.map((p) => p.name).join(', ') })), change),
+      aloud([m(s.round === 1 && !met ? 'wolves.first' : 'wolves.open')]),
+      quiet(h('div', { class: 'who' }, roleSprite('werewolf', { scale: 2 }), h('span', null, m('night.wake', { names: pack.map((p) => p.name).join(', ') }))),
         kills === 0 && h('p', null, m('wolves.sick')), kills === 2 && h('p', null, m('wolves.two'))),
       kills > 0 && grid(G.targetsFor(kit, step), d.wolves, pick),
     ], [back, kills > 0 && !d.wolves.length ? next(m('night.nobody'), true) : next(m('night.next'))], closing];
   }
 
   const p = step.actorId && G.byId(kit, step.actorId);
-  const head = aloud(opening);
+  const head = aloud([m(`${step.kind}.open`)]);
   if (!p) return [[head, quiet(h('div', { class: 'who' }, roleSprite(step.role, { scale: 2 }), h('span', null, m('night.dead'))))], [back, next(m('night.next'))], closing];
   const mine = d.picks[p.id];
   const targets = G.targetsFor(kit, step);
-  const wakes = [h('div', { class: 'who' }, roleIcon(p), h('span', null, m('night.wake', { names: p.name })), change),
-    step.of > 1 && h('p', null, m(met ? 'meet.one' : 'night.which', { nth: step.n, of: step.of, name: p.name }))];
+  const wakes = [h('div', { class: 'who' }, roleIcon(p), h('span', null, m('night.wake', { names: p.name }))),
+    step.of > 1 && h('p', null, m('night.which', { nth: step.n, of: step.of, name: p.name }))];
   const go = mine ? next(m('night.next')) : next(m(step.kind === 'witch' ? 'witch.pass' : 'night.nobody'), true);
 
   if (step.kind === 'bodyguard') {
@@ -224,46 +271,58 @@ function nightNow() {
     p.potions.poison ? [h('h2', null, m('witch.poison')), grid(targets, [poisoned], (id) => pick(`poison:${id}`))] : h('p', { class: 'sub', style: 'text-align:left' }, m('witch.poisonUsed'))], [back, go], closing];
 }
 
-// Night 1 with real cards: tap who opened their eyes. The last tap moves straight on to who they point at.
-function whoWoke(step, role) {
-  const have = G.metIds(kit, step);
-  const tapped = (next) => set(next, { top: G.metAll(next, step) });
-  if (step.cubs && have.length === step.need) { // the pack is known, the cub in it is not
-    return [quiet(h('div', { class: 'who' }, roleSprite('wolfcub', { scale: 2 }), h('span', null, m('meet.cub')))), grid(have, G.cubIds(kit), (id) => tapped(G.meetCub(kit, id)))];
-  }
-  return [quiet(h('div', { class: 'who' }, roleSprite(role, { scale: 2 }), h('span', null, m('meet.tap', { a: have.length, b: step.need }))),
-    step.of > 1 && h('p', null, m('meet.one', { nth: step.n, of: step.of }))),
-  h('div', { class: 'grid' }, kit.game.players.map((p) => {
-    const at = G.metAt(kit, p.id);
-    return h('button', { type: 'button', class: 'pickbtn', id: `pick-${p.id}`, 'aria-pressed': String(at === step.key), disabled: (at && at !== step.key) || null, onClick: () => tapped(G.meetToggle(kit, step, p.id)) },
-      at && roleIcon(p), h('span', null, p.name));
-  }))];
+// Part 1: one role at a time, names only. Nobody picks a target here.
+function whoNow(step, back) {
+  const role = ROLE_LABEL[step.role]; const have = G.metIds(kit, step); const wolves = step.call === 'wolves';
+  const full = have.length === step.need; const ready = G.metAll(kit, step);
+  const button = (p, on, id, onClick, off = false) => h('button', { type: 'button', class: 'pickbtn', id, 'aria-pressed': String(on), disabled: off || null, onClick }, G.metAt(kit, p.id) && roleIcon(p), h('span', null, p.name));
+  const goOn = btn(m(G.allMet(kit) ? 'who.done' : 'night.next'), () => move(G.nextWho(kit)), 'primary', { id: 'next', disabled: !ready });
+  return [[
+    aloud(wolves ? [m('who.wolves'), step.cubs > 0 && m('who.cub')] : [m('who.open', { role })]),
+    h('div', { class: 'ask' }, roleSprite(step.role, { scale: 4 }), h('div', null, h('h2', null, m(step.need > 1 ? 'who.titles' : 'who.title', { role, n: step.need })),
+      h('p', null, step.need > 1 ? `${m('who.tap')} ${m('who.count', { a: have.length, b: step.need })}` : m('who.tap')))),
+    step.cubs > 0 && full && h('section', { class: 'quiet' }, h('div', { class: 'who' }, roleSprite('wolfcub', { scale: 2 }), h('span', null, m('meet.cub'))),
+      h('div', { class: 'grid', style: 'margin-top:10px' }, have.map((id) => button(G.byId(kit, id), G.cubIds(kit).includes(id), `cub-${id}`, () => set(G.meetCub(kit, id)))))),
+    h('div', { class: 'grid' }, kit.game.players.map((p) => {
+      const at = G.metAt(kit, p.id);
+      return button(p, at === step.call, `pick-${p.id}`, () => { const to = G.meetToggle(kit, step, p.id); set(to, { top: step.cubs > 0 && G.metIds(to, step).length === step.need }); }, !!at && at !== step.call);
+    })),
+  ], [back, goOn], aloud([wolves ? m('who.wolvesClose') : m('close.other', { role })], { closing: true })];
 }
 
-// The last look before the picks count: everything entered, anything missing in amber, and who dies.
+// The end of part 1: every card with its name, before anyone acts.
+function rosterNow(back) {
+  const steps = G.nightSteps(kit).filter((x) => x.kind === 'who');
+  const plain = kit.game.players.filter((p) => !G.metAt(kit, p.id));
+  const row = (role, ids) => [roleSprite(role, { scale: 2 }), h('span', { class: 'pname' }, h('b', null, listed(ids)), h('i', null, ROLE_LABEL[role]))];
+  const isCub = (id) => G.byId(kit, id).role === 'wolfcub';
+  return [[
+    h('h2', null, m('roster.title')), h('p', { class: 'sub', style: 'text-align:left' }, m('roster.hint')),
+    h('ul', { class: 'players board' }, steps.flatMap((x) => {
+      const ids = G.metIds(kit, x); const groups = [[x.role, ids.filter((id) => !(x.call === 'wolves' && isCub(id)))], ['wolfcub', x.call === 'wolves' ? ids.filter(isCub) : []]];
+      return groups.filter(([, list]) => list.length).map(([role, list]) => h('li', null, h('button', { type: 'button', class: 'player', id: `fix-${role}`, onClick: () => move(G.goToStep(kit, x.key)) }, row(role, list))));
+    }), plain.length > 0 && h('li', null, h('div', { class: 'player' }, row('villager', plain.map((p) => p.id))))),
+    aloud([m('roster.aloud')]),
+  ], [back, btn(m('roster.go'), () => move(G.moveStep(kit, 1)), 'primary', { id: 'next', disabled: !G.allMet(kit) })]];
+}
+
+// The last look before the picks count: who did what to whom, a forgotten pick in amber, and who dies.
 function dawnCheck(back) {
-  const { dead, error } = G.previewDawn(kit);
-  const none = m('dawn.none');
-  const rows = G.nightSteps(kit).filter((x) => x.kind === 'wolves' || x.actorId).map((x) => {
-    if (x.kind === 'wolves') return G.killsAllowed(kit) === 0 ? null : [m('dawn.wolves'), kit.draft.wolves.length ? names(kit.draft.wolves) : null];
-    const v = kit.draft.picks[x.actorId];
-    const potion = /^(heal|poison):(.+)$/.exec(v ?? '');
-    const witch = x.kind === 'witch';
-    return [ROLE_LABEL[x.role] + (x.of > 1 ? ` ${x.n}` : ''), potion ? m(`dawn.${potion[1]}s`, { name: nameOf(potion[2]) }) : v ? nameOf(v) : null, witch];
-  }).filter(Boolean);
+  const { dead, deeds, error } = G.previewDawn(kit);
   return [[h('h2', null, m('dawn.check')),
-    quiet(h('dl', { class: 'facts' }, rows.flatMap(([k, v, calm]) => [h('dt', null, k), h('dd', { class: v || calm ? null : 'none' }, v ?? none)]))),
-    h('p', { class: 'total', role: 'status' }, error ? tr(error) : dead.length ? m('dawn.dies', { names: names(dead) }) : m('dawn.nobody'))],
+    h('section', { class: 'quiet deeds' }, h('span', { class: 'label' }, m('quiet')), h('ul', null, deeds.filter((x) => x.key !== 'died').map((x) => h('li', { class: /None$/.test(x.key) ? 'none' : null }, roleSprite(actedAs(x.key), { scale: 2 }), h('span', null, fact(x)))))),
+    h('p', { class: 'total', role: 'status' }, error ? tr(error) : dead.length ? m('dawn.dies', { names: listed(dead) }) : m('dawn.nobody'))],
   [back, btn(m('dawn.wake'), () => move(G.wakeVillage(kit)), 'primary', { id: 'next' })]];
 }
 
-const newsLines = () => kit.game.lines.map(line);
+// The moderator's own recap of the night, in the day.
+const recap = () => secret('recap', m('recap.night'), G.lastNight(kit).map(fact));
 
 function dayNow() {
   const s = kit.game; const { outId, tie } = G.voteOutcome(kit);
   const main = outId ? btn(m('day.out', { name: nameOf(outId) }), () => move(G.endVote(kit)), 'primary', { id: 'next' })
     : btn(m(tie ? 'day.tie' : 'day.nobody'), () => move(G.endVote(kit)), tie ? 'primary' : 'grow', { id: 'next' });
-  return [[aloud([...(kit.said ? [] : [m('day.open')]), ...newsLines()], { said: kit.said }), mind(),
+  return [[aloud([!kit.said && m('day.open'), ...news()], { jokes: true }), recap(), mind(),
     h('h2', null, m('day.vote')), h('p', { class: 'sub', style: 'text-align:left' }, m('day.voteHint')),
     h('div', { class: 'screen', style: 'gap:8px' }, G.living(kit).map((p) => {
       const n = kit.hands[p.id] ?? 0;
@@ -277,14 +336,14 @@ function dayNow() {
 
 function resultNow() {
   const s = kit.game;
-  return [[aloud(newsLines(), { said: kit.said }), mind()],
+  return [[aloud(news(), { jokes: true }), mind()],
     [btn(s.winner ? m('vote.end') : m('vote.night', { n: s.round + 1 }), () => move(G.afterVote(kit)), 'primary', { id: 'next' })]];
 }
 
 function shotNow() {
   const s = kit.game; const hunter = G.byId(kit, s.shots[0]);
   const ask = kit.reveal ? `${hunter.name} was the Hunter! One last shot…` : `${hunter.name} gets one last shot…`;
-  return [[aloud([...(s.afterShot === 'day' && !kit.said ? [m('day.open')] : []), ...newsLines(), tr(ask)], { said: kit.said }), h('h2', null, m('shot.pick', { name: hunter.name })),
+  return [[aloud([s.afterShot === 'day' && !kit.said && m('day.open'), ...news(), [tr(ask), 'fact']], { jokes: true }), h('h2', null, m('shot.pick', { name: hunter.name })),
     grid(G.living(kit).map((p) => p.id), [ui.target], (id) => { ui.target = ui.target === id ? null : id; draw(); })],
   [btn(m('shot.none'), () => move(G.shoot(kit, null)), ui.target ? '' : 'grow', { id: 'none' }),
     ui.target && btn(m('shot.fire', { name: nameOf(ui.target) }), () => move(G.shoot(kit, ui.target)), 'primary', { id: 'next' })]];
@@ -294,18 +353,23 @@ function overNow() {
   const s = kit.game;
   const win = s.history.findLast((e) => e.kind === 'end')?.text ?? '';
   const cls = s.winner === 'village' ? 'villwin' : s.winner === 'jester' ? 'jesterwin' : 'wolfwin';
-  const fresh = s.lines.slice(kit.said).map(line);
+  const story = trueStory(); const kind = { village: 'winVillage', wolves: 'winWolves', jester: 'winJester' }[s.winner];
   // A game that ends at dawn still has a village to wake first.
-  if (!kit.said && s.history.findLast((e) => e.kind !== 'end')?.kind === 'night') fresh.unshift(m('day.open'));
-  return [[aloud(fresh.length ? fresh : [tr(win)]), fresh.length > 0 && h('div', { class: `aloud big ${cls}` }, h('p', null, tr(win))),
+  const wake = !kit.said && kit.deeds.at(-1)?.kind === 'night';
+  const fresh = kit.said < s.lines.length ? [wake && m('day.open'), ...news()] : [];
+  return [[fresh.length > 0 && aloud(fresh, { jokes: true }),
+    aloud([kind && joke(kind, 0), [tr(win), 'big']], { cls, jokes: !fresh.length }),
+    story.length > 0 && h('h2', null, m('over.story')),
+    story.map(([title, items]) => h('section', { class: 'aloud tale' }, h('h3', null, title), h('ul', null, items.map(([text, role, plain]) => h('li', null, role ? roleSprite(role, { scale: 2 }) : h('span', { class: 'gap' }), h('div', null, h('p', null, text), text !== plain && h('small', null, plain))))))),
     h('h2', null, m('over.roles')), board(false),
     btn(m(ui.copied ? 'over.copied' : 'over.copy'), copyStory, '', { id: 'copy' })],
   [btn(m('over.again'), () => { ui.tab = 'now'; move(G.nextGame(kit)); }, 'primary', { id: 'next' })]];
 }
 async function copyStory() {
   const roles = kit.game.players.map((p) => `${p.name}: ${ROLE_LABEL[p.role]}`).join('\n');
-  const story = rounds().map(([title, items]) => `${title}\n${items.map((x) => `- ${x}`).join('\n')}`).join('\n\n');
-  try { await navigator.clipboard.writeText(`${roles}\n\n${story}`); ui.copied = true; draw(); } catch { /* clipboard blocked */ }
+  const told = trueStory().map(([title, items]) => `${title}\n${items.map(([x]) => x).join('\n')}`).join('\n\n');
+  const facts = rounds().map(([title, items]) => `${title}\n${items.map((x) => `- ${x}`).join('\n')}`).join('\n\n');
+  try { await navigator.clipboard.writeText(`${roles}\n\n${kit.funny ? `${told}\n\n---\n\n` : ''}${facts}`); ui.copied = true; draw(); } catch { /* clipboard blocked */ }
 }
 
 // ---------- players ----------

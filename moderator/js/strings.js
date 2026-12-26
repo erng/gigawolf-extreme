@@ -12,7 +12,7 @@ export const EN = {
   'setup.roles': 'Cards in the deck ({n})', 'setup.auto': 'Use the suggested set', 'setup.fewer': 'Fewer: {role}', 'setup.more': 'More: {role}',
   'setup.reveal': 'Show the card when someone dies', 'setup.villagers': 'Filled in for you',
 
-  'setup.cards': 'Cards are dealt: start night 1', 'setup.cardsHint': 'Shuffle the deck above and give one to each player. You find out who is who as each role wakes up.',
+  'setup.cards': 'Cards are dealt: start night 1', 'setup.cardsHint': 'Shuffle the deck above and give one to each player. First you name who has which card, then the actions start.',
   'setup.deal': 'No cards? Deal on this phone', 'setup.dealHint': 'Pass the phone round. Each player peeks at their role.',
 
   'deal.pass': 'Pass the phone to {name}', 'deal.hold': '{name}: press and hold to see your role', 'deal.only': 'Make sure nobody else can see.',
@@ -20,12 +20,18 @@ export const EN = {
   'deal.back': 'Phone back to the moderator', 'deal.backHint': 'The next screen shows every role.',
   'deal.start': "I'm the moderator", 'deal.again': 'Someone saw a card: deal again',
 
-  'open.other': '{role}, open your eyes.',
   'close.other': '{role}, close your eyes.',
 
-  'meet.tap': 'Tap who woke up: {a} of {b}', 'meet.cub': 'Which one is the Wolf Cub?', 'meet.change': 'Change',
-  'meet.one': 'There are {of}. Do them one at a time: this is number {nth}.', 'meet.why': 'Nothing to do tonight. You just need to know who it is.',
-  'meet.unknown': 'Not known yet', 'meet.fix': 'To fix a role tonight, go Back to its step and tap Change.', 'meet.sides': 'You find out who is who as each role wakes up tonight.',
+  'meet.cub': 'Which one is the Wolf Cub?',
+
+  'meet.unknown': 'Not known yet', 'meet.sides': 'You fill in who is who first, in part 1 of tonight.',
+
+  'part.1': 'Name the roles', 'part.2': 'Actions', 'part.now': 'Part {n} of 2',
+  'who.title': 'Who is the {role}?', 'who.titles': '{role}: who are the {n}?', 'who.tap': 'Tap their name. Nobody acts yet.', 'who.count': '{a} of {b} named',
+  'who.wolves': 'Werewolves, open your eyes and find each other.', 'who.cub': 'Wolf Cub, raise your hand.', 'who.open': '{role}, open your eyes. Just so I know you.', 'who.wolvesClose': 'Werewolves, close your eyes.',
+  'who.done': 'Back to the list',
+  'roster.aloud': 'Everyone, keep your eyes closed. Now the night begins.', 'roster.title': 'Every card has a name', 'roster.hint': 'Check it. Tap a role to fix it.', 'roster.go': 'Names are right: start the actions',
+  'meet.fix': 'To fix a role tonight, go Back to the list of names and tap it.',
 
   'tab.now': 'Now', 'tab.players': 'Players', 'tab.log': 'Log',
   'top.night': 'Night {n}', 'top.day': 'Day {n}', 'top.over': 'Game over', 'top.alive': '{n} alive',
@@ -37,7 +43,7 @@ export const EN = {
   'night.wake': 'Wakes up: {names}', 'night.which': '{nth} of {of}. Tap {name} on the shoulder so only they wake.',
   'night.dead': 'They are dead. Say it anyway and wait a few seconds, so nobody can tell.',
   'wolves.first': 'Werewolves, open your eyes. Find each other, then point at someone to kill.',
-  'wolves.cub': 'Wolf Cub, raise your hand.',
+
   'wolves.open': 'Werewolves, open your eyes. Point at someone to kill.', 'wolves.close': 'Werewolves, close your eyes.',
   'wolves.sick': 'They are sick tonight, because they killed the Diseased Villager. Shake your head: no kill.',
   'wolves.two': 'The Wolf Cub died. Hold up two fingers: they kill two tonight.',
@@ -50,7 +56,7 @@ export const EN = {
   'witch.victim': 'Point at {names}.', 'witch.noVictim': 'Nobody was attacked. Shake your head at the victim part.',
   'witch.heal': 'Heal {name}', 'witch.healUsed': 'Heal potion used up.', 'witch.pass': 'No potion', 'witch.poison': 'Poison', 'witch.poisonUsed': 'Poison potion used up.',
 
-  'dawn.check': 'Check before you wake them', 'dawn.none': 'nothing entered', 'dawn.wolves': 'Wolves', 'dawn.heals': 'heals {name}', 'dawn.poisons': 'poisons {name}',
+  'dawn.check': 'Tonight: who did what', 'dawn.wolves': 'Wolves',
   'dawn.dies': 'Dies: {names}', 'dawn.nobody': 'Nobody dies', 'dawn.wake': 'Wake the village',
   'day.open': 'Morning comes. Everyone, open your eyes.', 'day.vote': 'Vote', 'day.voteHint': 'Tap a name once for each hand up. For a quick vote, one tap is enough.',
   'day.less': 'One hand fewer for {name}', 'day.hands': '{name}: {n} hands',
@@ -58,6 +64,15 @@ export const EN = {
   'shot.pick': 'Who does {name} point at?', 'shot.fire': '{name} is shot', 'shot.none': 'No shot',
   'vote.night': 'Start night {n}', 'vote.end': 'See who won',
   'over.roles': 'Who was who', 'over.again': 'Same people, new game', 'over.copy': 'Copy the story', 'over.copied': 'Copied',
+
+  'did.protect': '{a} protected {b}.', 'did.protectSelf': '{a} protected themselves.', 'did.protectNone': '{a} protected nobody.',
+  'did.attack': '{a} attacked {b}.', 'did.attackNone': '{a} attacked nobody.', 'did.sick': 'Too sick to attack: {a}.',
+  'did.checkWolf': '{a} checked {b}: a wolf.', 'did.checkClean': '{a} checked {b}: not a wolf.', 'did.checkNone': '{a} checked nobody.',
+  'did.heal': '{a} healed {b}.', 'did.healSelf': '{a} healed themselves.', 'did.poison': '{a} poisoned {b}.', 'did.pass': '{a} used no potion.',
+  'did.guardSaved': '{b} was saved by the Bodyguard.', 'did.died': '{b} died.', 'did.voted': '{b} was voted out.', 'did.spared': 'Nobody was voted out.',
+  'did.prince': '{b} is the Prince and survived the vote.', 'did.jester': '{b} was the Jester.', 'did.shot': '{a} shot {b}.', 'did.bow': '{a} shot nobody.', 'did.left': '{b} left the game.',
+  'recap.night': 'Who did what last night', 'and': '{a} and {b}',
+  'setup.funny': 'Funny narrator', 'tale.again': 'Tell it differently', 'over.story': 'The true story',
 
   'mind.sick': 'The wolves killed the Diseased Villager: no kill next night.', 'mind.cub': 'The Wolf Cub died: two kills next night.',
   'mind.ghost': '{name} (Graveyard Voter) is dead but gets one hand in the next vote.',
@@ -84,7 +99,7 @@ export const TH = {
   'setup.roles': 'ไพ่ในสำรับ ({n})', 'setup.auto': 'ใช้ชุดแนะนำ', 'setup.fewer': 'ลด: {role}', 'setup.more': 'เพิ่ม: {role}',
   'setup.reveal': 'คนตายเปิดไพ่ให้ดู', 'setup.villagers': 'เติมให้เอง',
 
-  'setup.cards': 'แจกไพ่แล้ว เริ่มคืนที่ 1', 'setup.cardsHint': 'สับไพ่ตามข้างบนแล้วแจกคนละใบ เดี๋ยวก็รู้ว่าใครเป็นใครตอนแต่ละบทบาทลืมตา',
+  'setup.cards': 'แจกไพ่แล้ว เริ่มคืนที่ 1', 'setup.cardsHint': 'สับไพ่ตามข้างบนแล้วแจกคนละใบ ใส่ชื่อให้ครบทุกบทบาทก่อน แล้วค่อยเริ่มลงมือ',
   'setup.deal': 'ไม่มีไพ่? แจกในเครื่องนี้', 'setup.dealHint': 'ส่งมือถือวนรอบโต๊ะ แต่ละคนแอบดูบทบาทตัวเอง',
 
   'deal.pass': 'ส่งมือถือให้ {name}', 'deal.hold': '{name}: กดค้างไว้เพื่อดูบทบาท', 'deal.only': 'ระวังอย่าให้คนอื่นเห็นนะ',
@@ -92,12 +107,18 @@ export const TH = {
   'deal.back': 'ส่งมือถือคืนคนคุมเกม', 'deal.backHint': 'หน้าถัดไปเห็นบทบาทของทุกคน',
   'deal.start': 'เราคือคนคุมเกม', 'deal.again': 'มีคนเห็นไพ่: แจกใหม่',
 
-  'open.other': '{role} ลืมตา',
   'close.other': '{role} หลับตา',
 
-  'meet.tap': 'แตะคนที่ลืมตา: {a} จาก {b}', 'meet.cub': 'คนไหนคือลูกหมาป่า?', 'meet.change': 'เปลี่ยน',
-  'meet.one': 'มี {of} คน ทำทีละคน คนนี้คือคนที่ {nth}', 'meet.why': 'คืนนี้ไม่ต้องทำอะไร แค่ให้รู้ว่าเป็นใคร',
-  'meet.unknown': 'ยังไม่รู้', 'meet.fix': 'ถ้าจะแก้บทบาทคืนนี้ กดย้อนกลับไปที่บทบาทนั้นแล้วแตะเปลี่ยน', 'meet.sides': 'เดี๋ยวก็รู้ว่าใครเป็นใคร ตอนแต่ละบทบาทลืมตาคืนนี้',
+  'meet.cub': 'คนไหนคือลูกหมาป่า?',
+
+  'meet.unknown': 'ยังไม่รู้', 'meet.sides': 'ใส่ก่อนว่าใครเป็นใคร ในส่วนที่ 1 ของคืนนี้',
+
+  'part.1': 'ใส่ชื่อบทบาท', 'part.2': 'ลงมือ', 'part.now': 'ส่วนที่ {n} จาก 2',
+  'who.title': 'ใครคือ{role}?', 'who.titles': '{role} {n} คนคือใครบ้าง?', 'who.tap': 'แตะชื่อ ตอนนี้ยังไม่มีใครลงมือทำอะไร', 'who.count': 'ใส่ชื่อแล้ว {a} จาก {b}',
+  'who.wolves': 'หมาป่า ลืมตา มองหาพวกเดียวกัน', 'who.cub': 'ลูกหมาป่า ยกมือ', 'who.open': '{role} ลืมตา ขอดูหน้าหน่อย', 'who.wolvesClose': 'หมาป่า หลับตา',
+  'who.done': 'กลับไปที่รายชื่อ',
+  'roster.aloud': 'ทุกคนหลับตาต่อไป คืนนี้เริ่มจริงแล้ว', 'roster.title': 'ครบทุกบทบาทแล้ว', 'roster.hint': 'เช็กอีกที แตะบทบาทเพื่อแก้', 'roster.go': 'ถูกต้องแล้ว เริ่มลงมือ',
+  'meet.fix': 'ถ้าจะแก้บทบาทคืนนี้ กดย้อนกลับไปที่รายชื่อแล้วแตะบทบาทนั้น',
 
   'tab.now': 'ตอนนี้', 'tab.players': 'ผู้เล่น', 'tab.log': 'บันทึก',
   'top.night': 'คืนที่ {n}', 'top.day': 'วันที่ {n}', 'top.over': 'จบเกม', 'top.alive': 'รอด {n} คน',
@@ -109,7 +130,7 @@ export const TH = {
   'night.wake': 'คนที่ตื่น: {names}', 'night.which': 'คนที่ {nth} จาก {of} แตะไหล่ {name} ให้ตื่นคนเดียว',
   'night.dead': 'ตายไปแล้ว แต่พูดตามปกติแล้วรอสักพัก คนอื่นจะได้ไม่รู้',
   'wolves.first': 'หมาป่า ลืมตา มองหาพวกเดียวกัน แล้วชี้คนที่จะงับ',
-  'wolves.cub': 'ลูกหมาป่า ยกมือ',
+
   'wolves.open': 'หมาป่า ลืมตา ชี้คนที่จะงับ', 'wolves.close': 'หมาป่า หลับตา',
   'wolves.sick': 'คืนนี้ฝูงป่วย เพราะงับชาวบ้านป่วยไป ส่ายหน้าบอกว่างับใครไม่ได้',
   'wolves.two': 'ลูกหมาป่าตายแล้ว ชูสองนิ้ว คืนนี้งับได้สองคน',
@@ -122,7 +143,7 @@ export const TH = {
   'witch.victim': 'ชี้ไปที่ {names}', 'witch.noVictim': 'คืนนี้ไม่มีใครโดนงับ ส่ายหน้าตอนพูดถึงเหยื่อ',
   'witch.heal': 'ชุบชีวิต {name}', 'witch.healUsed': 'ยาชุบชีวิตหมดแล้ว', 'witch.pass': 'ไม่ใช้ยา', 'witch.poison': 'วางยาพิษ', 'witch.poisonUsed': 'ยาพิษหมดแล้ว',
 
-  'dawn.check': 'เช็กก่อนปลุกทุกคน', 'dawn.none': 'ยังไม่ได้ใส่', 'dawn.wolves': 'หมาป่า', 'dawn.heals': 'ชุบชีวิต {name}', 'dawn.poisons': 'วางยา {name}',
+  'dawn.check': 'คืนนี้ใครทำอะไรบ้าง', 'dawn.wolves': 'หมาป่า',
   'dawn.dies': 'ตาย: {names}', 'dawn.nobody': 'ไม่มีใครตาย', 'dawn.wake': 'ปลุกทั้งหมู่บ้าน',
   'day.open': 'เช้าแล้ว ทุกคนลืมตา', 'day.vote': 'โหวต', 'day.voteHint': 'แตะชื่อหนึ่งครั้งต่อหนึ่งมือที่ยก ถ้ารีบ แตะครั้งเดียวก็พอ',
   'day.less': 'ลดหนึ่งมือของ {name}', 'day.hands': '{name}: {n} มือ',
@@ -130,6 +151,15 @@ export const TH = {
   'shot.pick': '{name} ชี้ไปที่ใคร?', 'shot.fire': '{name} โดนยิง', 'shot.none': 'ไม่ยิง',
   'vote.night': 'เริ่มคืนที่ {n}', 'vote.end': 'ดูว่าใครชนะ',
   'over.roles': 'ใครเป็นใคร', 'over.again': 'คนเดิม เกมใหม่', 'over.copy': 'ก๊อปเรื่องราวทั้งหมด', 'over.copied': 'ก๊อปแล้ว',
+
+  'did.protect': '{a} ปกป้อง {b}', 'did.protectSelf': '{a} ปกป้องตัวเอง', 'did.protectNone': '{a} ไม่ได้ปกป้องใคร',
+  'did.attack': '{a} งับ {b}', 'did.attackNone': '{a} ไม่ได้งับใคร', 'did.sick': '{a} ป่วยจนงับใครไม่ได้',
+  'did.checkWolf': '{a} ส่อง {b}: เป็นหมาป่า', 'did.checkClean': '{a} ส่อง {b}: ไม่ใช่หมาป่า', 'did.checkNone': '{a} ไม่ได้ส่องใคร',
+  'did.heal': '{a} ชุบชีวิต {b}', 'did.healSelf': '{a} ชุบชีวิตตัวเอง', 'did.poison': '{a} วางยาพิษ {b}', 'did.pass': '{a} ไม่ได้ใช้ยา',
+  'did.guardSaved': '{b} รอดเพราะบอดี้การ์ด', 'did.died': '{b} ตาย', 'did.voted': '{b} โดนโหวตออก', 'did.spared': 'ไม่มีใครโดนโหวตออก',
+  'did.prince': '{b} คือเจ้าชาย รอดจากโหวต', 'did.jester': '{b} คือตัวตลก', 'did.shot': '{a} ยิง {b}', 'did.bow': '{a} ไม่ได้ยิงใคร', 'did.left': '{b} ออกจากเกม',
+  'recap.night': 'เมื่อคืนใครทำอะไรบ้าง', 'and': '{a} กับ {b}',
+  'setup.funny': 'ผู้บรรยายสายฮา', 'tale.again': 'เล่าแบบอื่น', 'over.story': 'เรื่องจริงทั้งหมด',
 
   'mind.sick': 'หมาป่างับชาวบ้านป่วยไป คืนหน้างับใครไม่ได้', 'mind.cub': 'ลูกหมาป่าตายแล้ว คืนหน้างับได้สองคน',
   'mind.ghost': '{name} (ผีโหวต) ตายแล้ว แต่ยกมือได้หนึ่งครั้งในโหวตรอบหน้า',

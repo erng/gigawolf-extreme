@@ -26,20 +26,33 @@ details.quiet[open] > summary { margin-bottom: 8px; }
 .aloud p + p { margin-top: 8px; }
 .aloud p.said { opacity: .55; font-size: 1.05rem; }
 .label { display: block; margin-bottom: 4px; font-size: .8rem; font-weight: 700; color: var(--muted); }
-.aloud .label { color: #c99d6a; }
+.aloud .label { color: #c99d6a; min-height: 20px; }
 .aloud.closing { padding-block: 7px 8px; margin-bottom: 8px; }
 .aloud.closing p { font-size: 1.15rem; }
 .aloud.closing .label { display: none; }
 
-.aloud.big { text-align: center; } .aloud.big p { font-size: 2rem; }
-.aloud.wolfwin { color: var(--wolf); } .aloud.villwin { color: var(--good); } .aloud.jesterwin { color: #f472b6; }
+.aloud p.fact { font-weight: 700; } .aloud p.big { font-size: 2rem; font-weight: 700; text-align: center; }
+.aloud.wolfwin p.big { color: var(--wolf); } .aloud.villwin p.big { color: var(--good); } .aloud.jesterwin p.big { color: #f472b6; }
+div.label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.again { min-height: 44px; margin: -10px -8px -8px 0; padding: 0 8px; border: 0; background: none; color: var(--lamp); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tale h3 { margin: 0 0 8px; color: #c99d6a; font-size: 1rem; text-transform: none; letter-spacing: 0; }
+.tale ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.tale li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+.tale li p { font-size: 1.15rem; } .tale small { display: block; margin-top: 2px; color: var(--muted); font-size: .9rem; } .tale li > div { min-width: 0; overflow-wrap: anywhere; } .tale .sprite { width: 28px; height: 28px; }
+
+/* night 1 with real cards: part 1 names, part 2 actions */
+.parts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.parts li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--panel); color: var(--muted); font-size: .95rem; line-height: 1.2; }
+.parts b { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--panel2); color: var(--text); font-size: .9rem; }
+.parts .on { background: var(--accent); color: var(--accent-ink); font-weight: 700; } .parts .on b { background: var(--accent-ink); color: var(--accent); }
+.parts .done b { background: var(--good); color: #052e16; }
+.ask { display: flex; align-items: center; gap: 14px; } .ask > div { min-width: 0; } .ask h2 { margin: 0; font-size: 1.5rem; line-height: 1.15; } .ask p { margin: 4px 0 0; color: var(--muted); }
 
 /* for the moderator only */
 .quiet { background: var(--panel); border-radius: 14px; padding: 12px 16px; }
 .quiet p { margin: 0; overflow-wrap: anywhere; } .quiet p + p { margin-top: 8px; }
 .quiet ul { margin: 0; padding: 0 0 0 1.1em; display: grid; gap: 6px; }
 .who { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-.who .change { margin-left: auto; padding: 0 4px; flex: none; }
 .who .sprite { width: 40px; height: 40px; }
 
 /* pick someone */
@@ -70,8 +83,8 @@ details.quiet[open] > summary { margin-bottom: 8px; }
 .tabs button[aria-selected=true] { color: var(--text); border-top-color: var(--accent); }
 
 /* lists */
-.facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; }
-.facts dt { color: var(--muted); } .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; } .facts dd.none { color: #f5b942; }
+.quiet.deeds ul { list-style: none; padding: 0; gap: 10px; } .deeds li { display: grid; grid-template-columns: 32px 1fr; gap: 10px; align-items: center; font-weight: 600; } .deeds li.none { color: #f5b942; }
+.deeds span { min-width: 0; overflow-wrap: anywhere; }
 .total { font-size: 1.3rem; font-weight: 800; }
 .board .player { text-align: left; align-items: flex-start; padding-block: 10px; }
 .board .pname { text-decoration: none !important; }

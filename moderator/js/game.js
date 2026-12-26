@@ -15,19 +15,23 @@ export const MAX_NAME = 20;
 const UNDO_MAX = 30;
 
 export const newKit = () => ({
-  v: 2,
+  v: 3,
   screen: 'setup',   // 'setup' | 'deal' | 'play'
   names: [],         // seating order
   counts: null,      // null = the suggested classic set for this many players
   reveal: true,      // the dead show their card, so the role is said out loud
   dealAt: 0,         // deal: whose turn it is to look at the phone
-  meet: null,        // real cards, night 1 only: who woke up for each call, { step key: [player ids], cub: [ids] }
+  meet: null,        // real cards, night 1 only: who has which card, { count key: [player ids], cub: [ids] }
   game: null,        // engine state
   slots: {},         // role id -> player ids called at night, in a fixed order
   draft: null,       // tonight's entries, only sent to the engine at dawn: { step, wolves, picks }
   hands: {},         // today's hand counts: { playerId: n }
   said: 0,           // how many of game.lines were already read out
   deaths: {},        // player id -> { kind: 'night'|'day', round, how }
+  deeds: [],         // who did what to whom, all game: { kind: 'night'|'day', round, key, by: [ids], to: id }
+  funny: true,       // the funny narrator
+  seed: 0,           // picks this game's jokes
+  retell: 0,         // how often the moderator asked for another way to tell it
   notes: {},         // player id -> the moderator's own note
   past: [],          // earlier kits, for Undo
 });
@@ -88,7 +92,7 @@ export function start(kit, roles = null, rng = createRng()) {
   const r = reduce(s, { kind: 'startGame', by: MOD }, rng);
   if (r.error) return { ...kit, error: r.error.message };
   if (roles) r.state.players.forEach((p, i) => giveRole(p, roles[i]));
-  const next = { ...copy(kit), game: r.state, slots: {}, draft: null, hands: {}, said: 0, deaths: {}, notes: {}, past: [], meet: null, dealAt: 0 };
+  const next = { ...copy(kit), game: r.state, slots: {}, draft: null, hands: {}, said: 0, deaths: {}, deeds: [], notes: {}, past: [], meet: null, dealAt: 0, retell: 0, seed: Math.floor(rng() * 1e6) };
   next.slots = fillSlots(next);
   return next;
 }
@@ -103,46 +107,40 @@ export const startDeal = (kit, rng) => {
 };
 
 // ---------- real cards ----------
-// The players were dealt cards and the moderator does not know who has what. Night 1 finds out: each role is
-// called as usual, the moderator taps who woke up, then who they point at. The roles with no night power are
-// called too, once, because the app has to know them before they matter (a Hunter's shot, a Prince's escape).
-// Until someone is tapped they stand in as a Villager, and whoever is never tapped is one.
+// The players were dealt cards and the moderator does not know who has what. Night 1 has two parts. First
+// every role in the deck is called and named, the ones with no night power too, because the app has to know
+// them before they matter (a Hunter's shot, a Prince's escape). Only when every card has a name do the
+// actions start. Until then an untapped player stands in as a Villager; whoever is never tapped is one.
 export function startCards(kit) {
   const k = start(kit, kit.names.map(() => 'villager'));
   return k.error ? k : beginNight({ ...k, screen: 'play', meet: {} });
 }
 export const meeting = (kit) => !!kit.meet && kit.game?.phase === PHASE.NIGHT;
 
-function meetSteps(kit) {
+// One step per role: call is its key in the counts, cubs how many of the pack are Wolf Cubs.
+function whoSteps(kit) {
   const c = countsOf(kit);
-  const steps = [{ key: 'sleep', kind: 'sleep' }];
-  for (const call of CALLS) {
-    if (call === 'wolves') { steps.push({ key: 'wolves', kind: 'wolves', need: c.wolves + c.wolfcub, cubs: c.wolves ? c.wolfcub : 0 }); continue; }
-    for (let i = 0; i < c[call]; i++) {
-      const key = `${call}:${i}`;
-      steps.push({ key, kind: call, role: call, need: 1, actorId: kit.meet[key]?.[0] ?? null, n: i + 1, of: c[call] });
-    }
-  }
-  for (const k of COUNT_KEYS) {
-    if (c[k] > 0 && !['wolves', 'wolfcub', 'villagers', ...CALLS].includes(k)) steps.push({ key: k, kind: 'meet', role: COUNT_ROLES[k], need: c[k] });
-  }
-  return [...steps, { key: 'dawn', kind: 'dawn' }];
+  return COUNT_KEYS.flatMap((k) => {
+    if (k === 'villagers' || k === 'wolfcub') return [];
+    const need = k === 'wolves' ? c.wolves + c.wolfcub : c[k];
+    return need ? [{ key: `who:${k}`, kind: 'who', call: k, role: COUNT_ROLES[k], need, cubs: k === 'wolves' && c.wolves ? c.wolfcub : 0 }] : [];
+  });
 }
-
-export const metIds = (kit, step) => kit.meet[step.key] ?? [];
+export const metIds = (kit, step) => kit.meet[step.call] ?? [];
 export const metAt = (kit, id) => Object.keys(kit.meet).find((k) => k !== 'cub' && kit.meet[k].includes(id)) ?? null;
 export const cubIds = (kit) => kit.meet.cub ?? [];
-// Is everyone this step wakes known? Always true outside a card game's first night.
-export const metAll = (kit, step) => !meeting(kit) || !step.need || (metIds(kit, step).length === step.need && cubIds(kit).length >= (step.cubs ?? 0));
-export const knownRole = (kit, id) => !meeting(kit) || metAt(kit, id) !== null;
+export const metAll = (kit, step) => metIds(kit, step).length === step.need && cubIds(kit).length >= step.cubs;
+export const allMet = (kit) => whoSteps(kit).every((s) => metAll(kit, s));
+export const knownRole = (kit, id) => !meeting(kit) || metAt(kit, id) !== null || allMet(kit);
+// Which part of the first night: 1 naming the roles, 2 the actions. null when there are no parts.
+export const nightPart = (kit) => (!meeting(kit) ? null : ['sleep', 'who', 'roster'].includes(stepNow(kit).kind) ? 1 : 2);
 
 export function meetToggle(kit, step, id) {
   const owner = metAt(kit, id);
-  if (owner && owner !== step.key) return kit; // already has another card
-  return assign(kit, { [step.key]: toggled(metIds(kit, step), id, step.need) });
+  if (owner && owner !== step.call) return kit; // already has another card
+  return assign(kit, { [step.call]: toggled(metIds(kit, step), id, step.need) });
 }
 export const meetCub = (kit, id) => assign(kit, { cub: toggled(cubIds(kit), id, countsOf(kit).wolfcub) });
-export const meetAgain = (kit, step) => assign(kit, { [step.key]: [], ...(step.kind === 'wolves' ? { cub: [] } : {}) });
 const toggled = (list, id, max) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id].slice(-max)); // one too many: the oldest tap gives way
 
 function assign(kit, patch) {
@@ -151,15 +149,17 @@ function assign(kit, patch) {
   const m = next.meet;
   if (m.cub) m.cub = m.cub.filter((id) => m.wolves?.includes(id));
   const onlyCubs = countsOf(kit).wolves === 0;
-  next.slots = {};
   for (const p of next.game.players) {
     const key = metAt(next, p.id);
-    const role = !key ? 'villager' : key === 'wolves' ? (onlyCubs || m.cub?.includes(p.id) ? 'wolfcub' : 'werewolf') : key.includes(':') ? key.split(':')[0] : COUNT_ROLES[key];
+    const role = !key ? 'villager' : key === 'wolves' && (onlyCubs || m.cub?.includes(p.id)) ? 'wolfcub' : COUNT_ROLES[key];
     if (p.role !== role) giveRole(p, role);
   }
-  for (const step of meetSteps(next)) if (step.actorId) (next.slots[step.role] ??= []).push(step.actorId);
+  next.slots = Object.fromEntries(['bodyguard', 'seer', 'witch'].map((k) => [k, [...(m[k] ?? [])]]));
   return dropStale(next);
 }
+export const goToStep = (kit, key) => ({ ...kit, draft: { ...kit.draft, step: Math.max(0, nightSteps(kit).findIndex((s) => s.key === key)) } });
+// After naming a role: the next one, or straight back to the list when a finished list was being fixed.
+export const nextWho = (kit) => (allMet(kit) ? goToStep(kit, 'roster') : moveStep(kit, 1));
 
 // ---------- night ----------
 // Who gets woken, in order. The Witch comes after the wolves, because she is shown their victim.
@@ -190,7 +190,8 @@ export function beginNight(kit) {
     if (r.error) return { ...kit, error: r.error.message };
     next.game = r.state;
   } while (next.game.phase === PHASE.DAY);
-  if (next.game.phase !== PHASE.NIGHT) return finish(next); // the result screen led to the end of the game
+  // The result screen led to the end of the game: the vote was read out there already.
+  if (next.game.phase !== PHASE.NIGHT) return finish({ ...next, said: next.game.lines.length });
   next.slots = fillSlots(next);
   next.draft = { step: 0, wolves: [], picks: {} };
   next.hands = {};
@@ -201,8 +202,8 @@ export function beginNight(kit) {
 // The night as a list of steps: { key, kind, role, actorId, n, of }. actorId is null when the role is dead
 // and only called for show.
 export function nightSteps(kit) {
-  if (meeting(kit)) return meetSteps(kit);
   const steps = [{ key: 'sleep', kind: 'sleep' }];
+  if (meeting(kit)) steps.push(...whoSteps(kit), { key: 'roster', kind: 'roster' });
   for (const call of CALLS) {
     if (call === 'wolves') { steps.push({ key: 'wolves', kind: 'wolves' }); continue; }
     const ids = kit.slots[call] ?? [];
@@ -265,17 +266,47 @@ function enterPicks(kit) {
   return r.error ? { error: r.error.message } : { game: r.state };
 }
 
-// Who would die if the village woke up now, for the check before dawn. Changes nothing.
+// Who did what to whom tonight, in the order it was called, then what came of it. A role that was called and
+// picked nobody is listed too, so a forgotten tap shows. Secret: for the moderator, and everyone at the end.
+function nightDeeds(kit, dead) {
+  const out = []; const d = kit.draft;
+  const add = (key, by = [], to = null) => out.push({ kind: 'night', round: kit.game.round, key, by, to });
+  const pack = living(kit).filter((p) => isWolf(p.role)).map((p) => p.id);
+  const guarded = new Set();
+  for (const step of nightSteps(kit)) {
+    if (step.kind === 'wolves') {
+      if (!killsAllowed(kit)) add('sick', pack);
+      else if (!d.wolves.length) add('attackNone', pack);
+      for (const id of d.wolves) add('attack', pack, id);
+      continue;
+    }
+    const me = step.actorId; if (!me) continue;
+    const pick = d.picks[me];
+    if (step.kind === 'bodyguard') { add(!pick ? 'protectNone' : pick === me ? 'protectSelf' : 'protect', [me], pick ?? null); if (pick) guarded.add(pick); }
+    if (step.kind === 'seer') add(!pick ? 'checkNone' : seerSees(kit, pick) ? 'checkWolf' : 'checkClean', [me], pick ?? null);
+    if (step.kind === 'witch') {
+      const [, potion, to] = /^(heal|poison):(.+)$/.exec(pick ?? '') ?? [];
+      add(!potion ? 'pass' : potion === 'heal' && to === me ? 'healSelf' : potion, [me], to ?? null);
+    }
+  }
+  for (const id of d.wolves) if (guarded.has(id) && !dead.includes(id)) add('guardSaved', [], id);
+  for (const id of dead) add('died', [], id);
+  return out;
+}
+
+// What would happen if the village woke up now, for the check before dawn. Changes nothing.
 export function previewDawn(kit) {
   const r = enterPicks(kit);
-  if (r.error) return { error: r.error, dead: [] };
-  return { dead: living(kit).filter((p) => !r.game.players.find((x) => x.id === p.id).alive).map((p) => p.id) };
+  if (r.error) return { error: r.error, dead: [], deeds: [] };
+  const dead = living(kit).filter((p) => !r.game.players.find((x) => x.id === p.id).alive).map((p) => p.id);
+  return { dead, deeds: nightDeeds(kit, dead) };
 }
 
 export function wakeVillage(kit) {
   const r = enterPicks(kit);
   if (r.error) return { ...kit, error: r.error };
   const next = { ...remember(kit), game: r.game, meet: null, draft: null, hands: {}, said: 0 };
+  next.deeds.push(...previewDawn(kit).deeds);
   // One line per wolf says the same thing: the pack's victim line is enough.
   tidy(next, kit.game.history.length, (e) => (/ (wanted to kill .+|did not pick a victim|could not kill tonight \(.+\))\.$/.test(e.text) ? null : e));
   return finish(next);
@@ -310,6 +341,10 @@ export function endVote(kit, { nobody = false } = {}) {
   if (r.error) return { ...kit, error: r.error.message };
   next.game = r.state;
   next.said = 0;
+  const r2 = next.game.vote.result;
+  const day = (key, to = null) => next.deeds.push({ kind: 'day', round: next.game.round, key, by: [], to });
+  if (r2.princeId) day('prince', r2.princeId);
+  else if (r2.eliminatedId) { day('voted', r2.eliminatedId); if (next.game.winner === 'jester') day('jester', r2.eliminatedId); } else day('spared');
   // Replace the made-up ballots in the history with the hands that were really counted.
   const tallyAt = next.game.history.findIndex((e, i) => i >= before && e.text.startsWith('Tally:'));
   const hands = Object.entries(kit.hands).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${byId(kit, id).name} ${n}`);
@@ -329,6 +364,7 @@ export function shoot(kit, targetId) {
   const said = kit.game.lines.length;
   const r = reduce(next.game, targetId ? { kind: 'shoot', by, targetId } : { kind: 'nextPhase', by: MOD }, createRng());
   if (r.error) return { ...kit, error: r.error.message };
+  next.deeds.push({ kind: kit.game.afterShot === 'day' ? 'night' : 'day', round: kit.game.round, key: targetId ? 'shot' : 'bow', by: [by], to: targetId });
   return finish({ ...next, game: r.state, hands: {}, said });
 }
 
@@ -347,6 +383,7 @@ export function playerLeft(kit, id) {
   const r = reduce(next.game, { kind: 'kick', by: MOD, targetId: id }, createRng());
   if (r.error) return { ...kit, error: r.error.message };
   delete next.hands[id];
+  next.deeds.push({ kind: kit.game.phase === PHASE.NIGHT ? 'night' : 'day', round: kit.game.round, key: 'left', by: [], to: id });
   return keepStep(kit, finish({ ...next, game: r.state, said }));
 }
 
@@ -441,10 +478,13 @@ export function reminders(kit) {
   return out;
 }
 
+// The latest night's deeds, for the moderator's own recap in the day.
+export const lastNight = (kit) => kit.deeds.filter((d) => d.kind === 'night' && d.round === kit.game.round);
+
 export const sides = (kit) => {
   const wolves = living(kit).filter((p) => isWolf(p.role)).length;
   return { wolves, others: living(kit).length - wolves };
 };
 
 // Same people, same cards in the deck, new game.
-export const nextGame = (kit) => ({ ...newKit(), names: kit.names, counts: kit.counts, reveal: kit.reveal });
+export const nextGame = (kit) => ({ ...newKit(), names: kit.names, counts: kit.counts, reveal: kit.reveal, funny: kit.funny });

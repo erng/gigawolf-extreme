@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as G from '../moderator/js/game.js';
 import { EN, TH, line } from '../moderator/js/strings.js';
+import { TALES, PUBLIC, tale, publicTale } from '../moderator/js/story.js';
 import { setLang } from '../js/i18n.js';
 import { createRng, randInt, shuffle } from '../js/util/rng.js';
 import { randomCounts, roleList, COUNT_KEYS, COUNT_ROLES } from '../js/game/setup.js';
@@ -54,48 +55,67 @@ test('dealing gives out exactly the chosen roles', () => {
   assert.equal(k.screen, 'deal');
 });
 
-const meetStep = (kit, key) => G.nightSteps(kit).find((s) => s.key === key);
-const met = (kit, key, ...who) => who.reduce((k, n) => G.meetToggle(k, meetStep(k, key), id(k, n)), kit);
+const who = (kit, call) => G.nightSteps(kit).find((s) => s.call === call);
+const named = (kit, call, ...names) => names.reduce((k, n) => G.meetToggle(k, who(k, call), id(k, n)), kit);
+const kinds = (kit) => G.nightSteps(kit).map((s) => s.call ?? s.kind);
 
-test('real cards: night 1 finds out who is who while it takes the picks', () => {
+test('real cards: night 1 names every role before anyone acts', () => {
   const counts = { wolves: 1, wolfcub: 1, seer: 1, bodyguard: 1, hunter: 1, villagers: 3 };
   let k = G.startCards({ ...G.newKit(), names: NAMES.slice(0, 8), counts });
   assert.equal(k.game.phase, PHASE.NIGHT);
-  assert.deepEqual(G.nightSteps(k).map((s) => s.key), ['sleep', 'bodyguard:0', 'wolves', 'seer:0', 'hunter', 'dawn'], 'roles with no power are called once, last');
-  assert.equal(G.metAll(k, meetStep(k, 'bodyguard:0')), false);
-  k = met(k, 'bodyguard:0', 'Ann');
-  assert.equal(G.metAll(k, meetStep(k, 'bodyguard:0')), true);
-  k = G.pickNight(k, meetStep(k, 'bodyguard:0'), id(k, 'Hal'));
-  assert.equal(met(k, 'wolves', 'Ann'), k, 'one card each');
-  k = met(k, 'wolves', 'Bo', 'Cy');
-  assert.equal(G.metAll(k, meetStep(k, 'wolves')), false, 'the cub in the pack is still unknown');
-  k = G.meetCub(k, id(k, 'Cy'));
-  assert.equal(G.metAll(k, meetStep(k, 'wolves')), true);
-  assert.ok(!G.targetsFor(k, meetStep(k, 'wolves')).includes(id(k, 'Cy')));
-  k = G.pickNight(k, meetStep(k, 'wolves'), id(k, 'Ed'));
-  k = met(k, 'seer:0', 'Di');
-  assert.equal(G.seerSees(k, id(k, 'Cy')), true);
-  k = met(k, 'hunter', 'Ed');
+  const at = kinds(k).indexOf('roster');
+  assert.deepEqual(kinds(k).slice(0, at), ['sleep', 'wolves', 'seer', 'bodyguard', 'hunter'], 'part 1 has every card, with or without a power');
+  assert.ok(G.nightSteps(k).slice(1, at).every((s) => s.kind === 'who' && !G.targetsFor(k, s).length), 'and nobody to pick');
+  k = G.moveStep(k, 1);
+  assert.equal(G.nightPart(k), 1);
+  k = named(k, 'wolves', 'Bo', 'Cy');
+  assert.equal(G.metAll(k, who(k, 'wolves')), false, 'the cub in the pack is still unknown');
+  k = G.nextWho(G.meetCub(k, id(k, 'Cy')));
+  assert.equal(G.stepNow(k).call, 'seer');
+  assert.equal(named(k, 'seer', 'Bo'), k, 'one card each');
+  k = G.nextWho(named(k, 'seer', 'Di'));
+  k = G.nextWho(named(k, 'bodyguard', 'Ann'));
+  assert.equal(G.allMet(k), false);
   assert.equal(G.knownRole(k, id(k, 'Hal')), false);
-  k = G.wakeVillage(k);
+  k = G.nextWho(named(k, 'hunter', 'Ed'));
+  assert.equal(G.stepNow(k).kind, 'roster');
+  assert.equal(G.knownRole(k, id(k, 'Hal')), true, 'the rest are Villagers now');
   assert.deepEqual(k.game.players.map((p) => p.role), ['bodyguard', 'werewolf', 'wolfcub', 'seer', 'hunter', 'villager', 'villager', 'villager']);
-  assert.equal(k.game.phase, PHASE.SHOT, 'the Hunter found on night 1 gets the shot');
+  k = G.moveStep(k, 1);
+  assert.equal(G.nightPart(k), 2);
+  assert.deepEqual(kinds(k).slice(at + 1), ['bodyguard', 'wolves', 'seer', 'dawn'], 'part 2 wakes only the night roles');
+  k = G.wakeVillage(pick(k, 'wolves', 'Ed'));
+  assert.equal(k.game.phase, PHASE.SHOT, 'the Hunter named on night 1 gets the shot');
   assert.equal(G.meeting(k), false);
   k = G.afterVote(G.endVote(G.shoot(k, null), { nobody: true }));
-  assert.deepEqual(G.nightSteps(k).map((s) => s.kind), ['sleep', 'bodyguard', 'wolves', 'seer', 'dawn'], 'from night 2 only the night roles wake');
+  assert.equal(G.nightPart(k), null);
+  assert.deepEqual(kinds(k), ['sleep', 'bodyguard', 'wolves', 'seer', 'dawn']);
 });
 
-test('real cards: a wrong tap can be changed, and picks that no longer fit go with it', () => {
+test('real cards: a name can be fixed from the list, and picks that no longer fit go with it', () => {
   let k = G.startCards({ ...G.newKit(), names: NAMES.slice(0, 7), counts: { wolves: 2, seer: 1, witch: 1, villagers: 3 } });
-  k = met(k, 'wolves', 'Ann', 'Bo');
-  k = G.pickNight(k, meetStep(k, 'wolves'), id(k, 'Cy'));
-  k = met(k, 'witch:0', 'Di');
-  k = G.pickNight(k, meetStep(k, 'witch:0'), `heal:${id(k, 'Cy')}`);
-  k = met(G.meetAgain(k, meetStep(k, 'wolves')), 'wolves', 'Ann', 'Cy');
+  k = named(named(named(k, 'wolves', 'Ann', 'Bo'), 'witch', 'Di'), 'seer', 'Ed');
+  k = pick(pick(k, 'wolves', 'Cy'), 'witch', 'heal:Cy');
+  k = G.goToStep(k, 'who:wolves');
+  k = named(named(k, 'wolves', 'Bo'), 'wolves', 'Cy'); // Bo off, Cy on
+  assert.equal(G.stepNow(G.nextWho(k)).kind, 'roster', 'straight back to the list');
   assert.deepEqual([k.draft.wolves, k.draft.picks], [[], {}]);
   assert.equal(G.byId(k, id(k, 'Bo')).role, 'villager');
   assert.equal(G.canCorrect(k), false);
   assert.equal(G.playerLeft(k, id(k, 'Ann')), k, 'nobody can win before the roles are known');
+});
+
+test('the summary says who did what to whom, forgotten picks included', () => {
+  const did = (kit) => G.previewDawn(kit).deeds.map((d) => [d.key, d.by.map((x) => G.byId(kit, x).name).join('+'), d.to && G.byId(kit, d.to).name]);
+  let k = game(['werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'villager', 'villager', 'villager']);
+  assert.deepEqual(did(k), [['protectNone', 'Di', null], ['attackNone', 'Ann+Bo', null], ['checkNone', 'Cy', null], ['pass', 'Ed', null]]);
+  k = pick(pick(pick(pick(k, 'bodyguard', 'Flo'), 'wolves', 'Flo'), 'seer', 'Bo'), 'witch', 'poison:Gus');
+  assert.deepEqual(did(k), [['protect', 'Di', 'Flo'], ['attack', 'Ann+Bo', 'Flo'], ['checkWolf', 'Cy', 'Bo'], ['poison', 'Ed', 'Gus'], ['guardSaved', '', 'Flo'], ['died', '', 'Gus']]);
+  k = G.wakeVillage(k);
+  assert.equal(G.lastNight(k).length, 6);
+  k = G.endVote(hands(k, { Hal: 2 }));
+  assert.deepEqual(k.deeds.slice(-1).map((d) => [d.kind, d.key, d.to]), [['day', 'voted', id(k, 'Hal')]]);
+  assert.equal(G.undo(k).deeds.length, 6);
 });
 
 test('defaults suit a table with cards: the dead show their card, and a new game keeps the deck', () => {
@@ -228,6 +248,7 @@ test('Prince survives once, Jester wins alone, Graveyard Voter gets a reminder',
   k = G.afterVote(k);
   assert.equal(k.game.phase, PHASE.GAMEOVER);
   assert.equal(k.game.winner, 'jester');
+  assert.equal(k.said, k.game.lines.length, 'the vote is not read out a second time');
 });
 
 test('Hunter: the shot is asked for, and lines already read out are marked', () => {
@@ -280,6 +301,12 @@ test('a role fixed on the vote result changes who has won', () => {
 });
 
 // Whole random games, entered the way a moderator would, with a win check that does not use the engine's.
+// A card game's steps grow as roles are named, so walk them as they are at the time.
+function* allSteps(kit) {
+  const c = G.countsOf(kit);
+  yield* G.nightSteps(kit).filter((s) => ['sleep', 'who', 'roster'].includes(s.kind));
+  for (const r of ['bodyguard', 'wolves', 'seer', 'witch']) if (r === 'wolves') yield { key: r }; else for (let i = 0; i < (c[r] ?? 0); i++) yield { key: `${r}#${i}` };
+}
 test('random games: every tap is accepted, deaths are explained, and the right side wins', () => {
   const seen = { village: 0, wolves: 0, jester: 0, shots: 0, undone: 0, dead: 0, cards: 0 };
   for (let seed = 1; seed <= Number(process.env.SIM_SEEDS ?? 400); seed++) {
@@ -298,16 +325,17 @@ test('random games: every tap is accepted, deaths are explained, and the right s
       assert.ok(++turns < 200, `seed ${seed} never ends`);
       const before = k;
       if (k.game.phase === PHASE.NIGHT) {
-        for (const { key } of G.nightSteps(k)) {
-          if (G.meeting(k)) { // tap whoever really holds the card
-            const want = key === 'wolves' ? ['werewolf', 'wolfcub'] : [key.includes(':') ? key.split(':')[0] : COUNT_ROLES[key]];
-            const holders = k.game.players.filter((p, i) => want.includes(dealt[i]) && !G.metAt(k, p.id));
-            const now = G.nightSteps(k).find((s) => s.key === key);
-            for (const p of holders.slice(0, now.need ?? 0)) k = G.meetToggle(k, now, p.id);
-            if (key === 'wolves' && now.cubs) k.game.players.forEach((p, i) => { if (dealt[i] === 'wolfcub') k = G.meetCub(k, p.id); });
-            assert.ok(G.metAll(k, now), `seed ${seed}: ${key} not settled`);
+        for (const { key } of cards && G.meeting(k) ? allSteps(k) : G.nightSteps(k)) {
+          const nth = /^(\w+)#(\d)$/.exec(key);
+          const step = nth ? G.nightSteps(k).filter((s) => s.kind === nth[1])[nth[2]] : G.nightSteps(k).find((s) => s.key === key);
+          if (step.kind === 'who') { // tap whoever really holds the card
+            const want = step.call === 'wolves' ? ['werewolf', 'wolfcub'] : [step.role];
+            k.game.players.forEach((p, i) => { if (want.includes(dealt[i])) k = G.meetToggle(k, step, p.id); });
+            if (step.cubs) k.game.players.forEach((p, i) => { if (dealt[i] === 'wolfcub') k = G.meetCub(k, p.id); });
+            assert.ok(G.metAll(k, step), `seed ${seed}: ${key} not settled`);
+            continue;
           }
-          const step = G.nightSteps(k).find((s) => s.key === key);
+          if (step.kind === 'roster') { assert.deepEqual(k.game.players.map((p) => p.role), dealt, `seed ${seed}: roles from the taps`); continue; }
           const targets = G.targetsFor(k, step);
           if (step.kind === 'wolves') { for (const v of shuffle(rng, targets).slice(0, G.killsAllowed(k))) k = G.pickNight(k, step, v); continue; }
           if (step.actorId === null) seen.dead++;
@@ -323,7 +351,6 @@ test('random games: every tap is accepted, deaths are explained, and the right s
         const next = ok(G.wakeVillage(k));
         assert.deepEqual(was.filter((x) => !G.byId(next, x).alive), want.dead);
         k = next;
-        if (cards && k.past.length === 1) assert.deepEqual(k.game.history.some((e) => /promoted/.test(e.text)) ? null : k.game.players.map((p) => p.role), k.game.history.some((e) => /promoted/.test(e.text)) ? null : dealt, `seed ${seed}: roles from the taps`);
       } else if (k.game.phase === PHASE.DAY) {
         for (const p of G.living(k)) if (rng() < 0.8) k = G.addHand(k, some(G.living(k)).id, 1);
         const { outId } = G.voteOutcome(k);
@@ -335,6 +362,8 @@ test('random games: every tap is accepted, deaths are explained, and the right s
       } else if (k.game.phase === PHASE.SHOT) { seen.shots++; k = ok(G.shoot(k, rng() < 0.8 ? some(G.living(k)).id : null)); }
       else k = ok(G.afterVote(k));
       if (rng() < 0.1 && G.canUndo(k) && k.game !== before.game) { const redo = k; k = G.undo(k); assert.notEqual(k.game.phase, undefined); seen.undone++; k = redo; }
+      const told = k.deeds.filter((d) => ['died', 'voted', 'shot'].includes(d.key)).map((d) => d.to);
+      assert.deepEqual([...told].sort(), Object.keys(k.deaths).sort(), `seed ${seed}: the story has every death once`);
       for (const p of k.game.players) assert.equal(p.alive, !k.deaths[p.id], `seed ${seed}: ${p.name} death record`);
       assert.ok(!Object.values(k.deaths).some((d) => d.how === 'left'), `seed ${seed}: an unexplained death`);
       if (k.game.phase === PHASE.NIGHT) { // the calls the table hears never shrink while roles are secret
@@ -350,13 +379,39 @@ test('random games: every tap is accepted, deaths are explained, and the right s
   for (const [what, count] of Object.entries(seen)) assert.ok(count > 0, `${what} never came up`);
 });
 
+test('funny narrator: both languages, no repeats before a kind runs out, and the same line on every redraw', () => {
+  assert.deepEqual(Object.keys(TALES.th).sort(), Object.keys(TALES.en).sort());
+  const blanks = (s) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort().join();
+  for (const [kind, list] of Object.entries(TALES.en)) {
+    assert.equal(TALES.th[kind].length, list.length, kind);
+    assert.equal(new Set(list).size, list.length, kind);
+    list.forEach((x, i) => { assert.equal(blanks(TALES.th[kind][i]), blanks(x), `${kind} ${i}`); assert.match(TALES.th[kind][i], /[\u0E00-\u0E7F]/); });
+    const told = list.map((_, n) => tale(kind, { a: 'Ann', b: 'Bo' }, { seed: 7, n }));
+    assert.equal(new Set(told).size, list.length, `${kind} repeats`);
+    assert.ok(told.every((x) => !/[{}]/.test(x)));
+  }
+  assert.equal(tale('death', { b: 'Bo' }, { seed: 5, n: 1 }), tale('death', { b: 'Bo' }, { seed: 5, n: 1 }));
+});
+
+test('funny narrator: jokes told in front of everyone give nothing away', () => {
+  // Before a card is shown, no public joke may name a role, a cause of death or a reason nobody died.
+  const hints = /wol(f|ves)|seer|witch|bodyguard|guard|shield|potion|poison|heal|saved|bite|teeth|claw|fur|villager|apprentice|hunter|crystal/i;
+  for (const kind of PUBLIC.filter((k) => !/^(win|jester|prince)/.test(k))) for (const x of TALES.en[kind]) assert.doesNotMatch(x, hints, kind);
+  const thai = /หมาป่า|หมอดู|แม่มด|บอดี้การ์ด|โล่|ยาพิษ|ชุบ|เขี้ยว|ขน[^ม]|นายพราน|ลูกแก้ว/;
+  for (const kind of PUBLIC.filter((k) => !/^(win|jester|prince)/.test(k))) for (const x of TALES.th[kind]) assert.doesNotMatch(x, thai, kind);
+  // The joke is chosen from the public words only, so poison and wolves read the same.
+  assert.equal(publicTale('Bo was killed in the night.', { seed: 3, n: 2 }), publicTale('Bo was killed in the night. They were a Seer.', { seed: 3, n: 2 }));
+  assert.match(publicTale('Ann shot Bo.', { seed: 0, n: 0 }), /Ann|Bo/);
+  assert.equal(publicTale('Bo was removed by the host.', { seed: 0, n: 0 }), null, 'nobody is mocked for going home');
+});
+
 test('text: English and Thai have the same lines and blanks, and every line is used', () => {
   assert.deepEqual(Object.keys(TH).sort(), Object.keys(EN).sort());
   const blanks = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join();
   for (const k of Object.keys(EN)) assert.equal(blanks(TH[k]), blanks(EN[k]), k);
   for (const k of Object.keys(EN)) if (k !== 'title') assert.match(TH[k], /[\u0E00-\u0E7F]/, k);
   const src = readFileSync(new URL('../moderator/js/main.js', import.meta.url), 'utf8') + readFileSync(new URL('../moderator/js/game.js', import.meta.url), 'utf8') + readFileSync(new URL('../moderator/js/strings.js', import.meta.url), 'utf8').split('export function m(')[1];
-  const built = /^(open|close|tab|how|dawn\.(heals|poisons)|players\.(night|day)|setup\.(deal|cards)|(wolves|bodyguard|seer|witch)\.(open|close))/;
+  const built = /^(open|close|tab|how|did|part\.\d|dawn\.(heals|poisons)|players\.(night|day)|setup\.(deal|cards)|(wolves|bodyguard|seer|witch)\.(open|close))/;
   for (const k of Object.keys(EN)) assert.ok(src.includes(`'${k}'`) || built.test(k), `${k} is never used`);
   for (const [, k] of src.matchAll(/\bm\('([\w.]+)'/g)) assert.ok(k in EN, `${k} has no text`);
   for (const [, k] of src.matchAll(/'(mind\.\w+)'/g)) assert.ok(k in EN, `${k} has no text`);
